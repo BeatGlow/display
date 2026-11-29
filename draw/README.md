@@ -37,3 +37,32 @@ go test ./draw -run '^$' -bench 'Benchmark(BlitCRGB16|UniformSpanCRGB16|RGBAtoCR
 `draw.LineAA(dst, a, b, width, ink)` blends a stroke over a drawing surface.
 Supply a premultiplied `color.RGBA` for translucent ink. The RGBA fast path
 blends directly into the pixel slice and respects subimage bounds and stride.
+
+## Image blits
+
+`Blit` copies an image into a destination rectangle, applying a tent filter
+when the rectangles differ in size. Select a conversion mode per blit:
+
+```go
+opts := draw.BlitOptions{Dither: draw.DitherBlueNoise}
+draw.Blit(screen, imageRect, photo, photo.Bounds(), opts)
+```
+
+RGB555, RGB565, their BGR variants, Gray2, Gray3Level, Gray4, and both packed
+monochrome layouts support `DitherNearest`, `DitherBlueNoise`, and
+`DitherFloydSteinberg`. The zero value uses standard conversion.
+
+For a partial update, set `opts.Clip` and pass the same full image rectangles.
+On integer scrolling, translate `imageRect`, copy the overlapping packed
+pixels, and blit the newly exposed area. Nearest and blue noise quantize each
+pixel independently. Floyd–Steinberg replays diffusion from the image origin
+through the last affected row so the result matches a full render.
+
+Draw text, menus, and vector overlays with the ordinary drawing functions.
+Call the display's refresh method after completing the frame.
+
+Benchmark full frames and eight-pixel-wide redraws with and without scaling:
+
+```sh
+go test ./draw -run '^$' -bench '^BenchmarkBlit' -benchmem
+```

@@ -7,6 +7,8 @@ import (
 	"image/draw"
 
 	"periph.io/x/conn/v3/gpio"
+
+	"github.com/BeatGlow/display/pixel"
 )
 
 // Errors returned by display drivers and connection constructors.
@@ -114,6 +116,15 @@ type baseDisplay struct {
 
 func (d *baseDisplay) Bounds() image.Rectangle {
 	return rotationBounds(d.Image.Bounds(), d.bufferRotation)
+}
+
+// PixelView exposes native storage when it has the display's logical layout.
+// Software-rotated displays return an empty view and use At and Set.
+func (d *baseDisplay) PixelView() pixel.PixelView {
+	if img, ok := d.Image.(pixel.FastImage); ok && d.bufferRotation == NoRotation {
+		return img.PixelView()
+	}
+	return pixel.PixelView{}
 }
 
 func (d *baseDisplay) At(x, y int) color.Color {

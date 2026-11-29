@@ -33,6 +33,7 @@
 !/cmd/display-test-framebuffer/assets/*
 !/internal/
 !/internal/buffer/
+!/draw/blue_noise_64.lut
 !/support/gu256x64d7000_proxy/gu256x64d7000_proxy.ino
 !/support/gu256x64d7000_proxy/xmodem_crc.h
 !/support/gu256x64d7000_proxy/benchmark/Arduino.h
