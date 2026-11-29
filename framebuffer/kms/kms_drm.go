@@ -14,12 +14,15 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/BeatGlow/display"
+	"github.com/BeatGlow/display/draw"
 	"github.com/BeatGlow/display/internal/buffer"
 	"github.com/BeatGlow/display/internal/ioctl"
 	"github.com/BeatGlow/display/internal/rotation"
+	"github.com/BeatGlow/display/pixel"
 )
 
 const (
@@ -460,8 +463,8 @@ func (d *displayDevice) CopyFrom(src image.Image) error {
 
 // DrawBuffer returns the mutable RGBA framebuffer used by this display.
 // Callers must finish drawing before calling Refresh and must not modify the
-// buffer concurrently with Refresh or other display operations. The buffer is
-// valid until Close.
+// buffer concurrently with Refresh or other display operations. Reacquire the
+// buffer after changing rotation.
 func (d *displayDevice) DrawBuffer() *image.RGBA { return d.shadow }
 
 func (d *displayDevice) String() string {
@@ -475,44 +478,83 @@ func (d *displayDevice) Fill(c color.Color) {
 	}
 }
 
+// NewRenderTarget allocates a software frame in the current logical
+// orientation. The renderer owns its storage and can reuse it after
+// PresentFrame returns. Allocate a new target after changing rotation.
+func (d *displayDevice) NewRenderTarget() draw.Surface {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return draw.XRGBSurface(pixel.NewXRGB8888(d.shadow.Bounds()))
+}
+
+// PresentFrame copies a renderer-owned frame into free scanout storage and
+// queues a page flip. It accepts an XRGB or RGBA surface matching Bounds.
+// Drawing to the frame must finish before this call. The legacy drawing buffer
+// used by Set, At and Refresh retains its contents.
+func (d *displayDevice) PresentFrame(frame draw.Surface) (FrameTiming, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return FrameTiming{}, os.ErrClosed
+	}
+	if frame.Image() == nil || frame.Bounds().Size() != d.shadow.Bounds().Size() {
+		return FrameTiming{}, errors.New("kms: frame size does not match the display")
+	}
+	return d.presentFrame(frame.Image())
+}
+
 // Refresh prepares a back buffer and queues a vblank-synchronized page flip.
 func (d *displayDevice) Refresh() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	_, err := d.presentFrame(d.shadow)
+	return err
+}
+
+func (d *displayDevice) presentFrame(src image.Image) (FrameTiming, error) {
+	var timing FrameTiming
 	if d.closed {
-		return os.ErrClosed
+		return timing, os.ErrClosed
 	}
 	if !d.active {
-		return errors.New("kms: display is off")
+		return timing, errors.New("kms: display is off")
 	}
 	backIndex := d.freeBufferIndex()
 	if backIndex < 0 {
-		return errors.New("kms: no free scanout buffer")
+		return timing, errors.New("kms: no free scanout buffer")
 	}
 	back := &d.buffers[backIndex]
+	native := image.Rect(0, 0, int(d.mode.hDisplay), int(d.mode.vDisplay))
+	start := time.Now()
 	var err error
-	if d.rotation == display.NoRotation {
-		err = buffer.CopyToXRGB(back.pix, int(back.pitch), d.shadow)
-	} else {
-		err = buffer.CopyToXRGBRotatedInto(back.pix, int(back.pitch), d.shadow,
-			image.Rect(0, 0, int(d.mode.hDisplay), int(d.mode.vDisplay)), d.rotation,
+	switch src := src.(type) {
+	case *pixel.XRGB8888Image:
+		err = buffer.CopyPackedXRGB(back.pix, int(back.pitch), src, native, d.rotation)
+	case *image.RGBA:
+		err = buffer.CopyToXRGBRotatedInto(back.pix, int(back.pitch), src, native, d.rotation,
 			d.rotationScratch, d.rotationRow)
+	default:
+		return timing, errors.New("kms: unsupported frame storage")
 	}
 	if err != nil {
-		return err
+		return timing, err
 	}
+
+	flipStart := time.Now()
+	timing.Scanout = flipStart.Sub(start)
 	if d.pendingFlip {
 		if err := d.waitForPageFlip(); err != nil {
-			return err
+			return timing, err
 		}
 	}
 	flip := pageFlip{crtcID: d.crtcID, fbID: back.fbID, flags: drmModePageFlipEvent}
 	if err := ioctl.Do(d.file.Fd(), ioctl.Read|ioctl.Write, drmModePageFlip, &flip); err != nil {
-		return fmt.Errorf("kms: queue page flip: %w", err)
+		return timing, fmt.Errorf("kms: queue page flip: %w", err)
 	}
 	d.pendingIndex = backIndex
 	d.pendingFlip = true
-	return nil
+	timing.PageFlip = time.Since(flipStart)
+	return timing, nil
 }
 
 func (d *displayDevice) waitForPageFlip() error {

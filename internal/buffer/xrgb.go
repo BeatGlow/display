@@ -33,6 +33,8 @@ func CopyToXRGB(dst []byte, stride int, src image.Image) error {
 	}
 
 	switch src := src.(type) {
+	case *pixel.XRGB8888Image:
+		return CopyPackedXRGB(dst, stride, src, bounds, display.NoRotation)
 	case *image.RGBA:
 		return copyRGBA(dst, stride, src)
 	case *pixel.MonoImage:
@@ -54,6 +56,50 @@ func CopyToXRGB(dst []byte, stride int, src image.Image) error {
 	default:
 		return copyGeneric(dst, stride, src, bounds)
 	}
+}
+
+// CopyPackedXRGB copies native-endian XRGB8888 to scanout without changing
+// channels. The source is in logical orientation and both strides are bytes.
+func CopyPackedXRGB(dst []byte, stride int, src *pixel.XRGB8888Image, nativeBounds image.Rectangle, r display.Rotation) error {
+	if src == nil {
+		return errors.New("buffer: packed source is nil")
+	}
+	r %= 4
+	w, h := nativeBounds.Dx(), nativeBounds.Dy()
+	bounds := src.Bounds()
+	if w < 0 || h < 0 || bounds.Size() != rotation.Bounds(nativeBounds, r).Size() {
+		return errors.New("buffer: invalid packed scanout dimensions")
+	}
+	if w == 0 || h == 0 {
+		return nil
+	}
+	if !validPackedRows(dst, stride, w, h) || !validPackedRows(src.Pix, src.Stride, bounds.Dx(), bounds.Dy()) {
+		return errors.New("buffer: invalid packed scanout storage")
+	}
+	switch r {
+	case display.Rotate90:
+		rotateXRGB90(dst, stride, src.Pix, src.Stride, w, h)
+	case display.Rotate180:
+		rotateXRGB180(dst, stride, src.Pix, src.Stride, w, h)
+	case display.Rotate270:
+		rotateXRGB270(dst, stride, src.Pix, src.Stride, w, h)
+	default:
+		width := w * xrgbBytesPerPixel
+		if stride == width && src.Stride == width {
+			copy(dst[:width*h], src.Pix)
+			return nil
+		}
+		for y := range h {
+			di, si := y*stride, y*src.Stride
+			copy(dst[di:di+width], src.Pix[si:si+width])
+		}
+	}
+	return nil
+}
+
+func validPackedRows(pix []byte, stride, width, height int) bool {
+	return stride > 0 && width <= stride/xrgbBytesPerPixel &&
+		len(pix) >= width*xrgbBytesPerPixel && height-1 <= (len(pix)-width*xrgbBytesPerPixel)/stride
 }
 
 // CopyToXRGBRotated copies an RGBA image in logical orientation into a native

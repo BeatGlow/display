@@ -445,8 +445,10 @@ func newVirtualDisplay(width, height int, modelName string) (display.Display, er
 		img, model = pixel.NewCRGB16Image(width, height), pixel.CRGB16Model
 	case "yu12":
 		img, model = pixel.NewYU12Image(width, height), color.YCbCrModel
+	case "xrgb8888":
+		img, model = pixel.NewXRGB8888(image.Rect(0, 0, width, height)), pixel.XRGB8888Model
 	default:
-		return nil, fmt.Errorf("unsupported offline color model %q (choose mono, gray2, gray3level, gray4, rgb15, rgb16, or yu12)", modelName)
+		return nil, fmt.Errorf("unsupported offline color model %q (choose mono, gray2, gray3level, gray4, rgb15, rgb16, yu12, or xrgb8888)", modelName)
 	}
 	return &virtualDisplay{Image: img, model: model}, nil
 }

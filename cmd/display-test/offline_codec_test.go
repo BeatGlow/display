@@ -158,7 +158,7 @@ func TestRecordingConnectionAndVirtualDisplays(t *testing.T) {
 		t.Fatalf("recorded traffic = %#v; counts commands=%d bytes=%d", c.events, c.commands, c.dataBytes)
 	}
 
-	for _, model := range []string{"mono", "gray2", "gray3level", "gray4", "rgb15", "rgb16", "yu12"} {
+	for _, model := range []string{"mono", "gray2", "gray3level", "gray4", "rgb15", "rgb16", "yu12", "xrgb8888"} {
 		t.Run(model, func(t *testing.T) {
 			d, err := newVirtualDisplay(4, 3, model)
 			if err != nil {
@@ -173,6 +173,13 @@ func TestRecordingConnectionAndVirtualDisplays(t *testing.T) {
 				gray := color.Gray16Model.Convert(d.At(1, 1)).(color.Gray16)
 				if gray.Y != 0x8000 {
 					t.Fatalf("half-gray virtual pixel = %#04x, want 0x8000", gray.Y)
+				}
+			}
+			if model == "xrgb8888" {
+				want := color.RGBA{R: 227, G: 83, B: 19, A: 255}
+				d.Set(1, 1, want)
+				if got := color.RGBAModel.Convert(d.At(1, 1)); got != want {
+					t.Fatalf("virtual XRGB pixel = %v, want %v", got, want)
 				}
 			}
 			if d.At(1, 1) == nil {

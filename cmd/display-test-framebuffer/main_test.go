@@ -11,7 +11,9 @@ import (
 	"testing"
 
 	"github.com/BeatGlow/display"
+	render "github.com/BeatGlow/display/draw"
 	"github.com/BeatGlow/display/framebuffer/kms"
+	"github.com/BeatGlow/display/pixel"
 )
 
 type testFramebuffer struct {
@@ -140,37 +142,29 @@ func TestFramebufferDrawingHelpers(t *testing.T) {
 	}
 
 	chart := image.NewRGBA(image.Rect(0, 0, 160, 120))
-	drawColorChart(chart, logo, 0.5)
+	drawColorChart(render.RGBASurface(chart), logo, 0.5)
 	if chart.RGBAAt(0, 0).A != 255 || chart.RGBAAt(159, 119).A != 255 {
 		t.Fatal("color chart did not paint the canvas")
 	}
 
 	background := image.NewRGBA(image.Rect(0, 0, 160, 120))
-	drawRotozoomBackground(background)
+	drawRotozoomBackground(render.RGBASurface(background))
 	if background.RGBAAt(20, 20).A != 255 {
 		t.Fatal("rotozoom background left an unpainted pixel")
 	}
-	drawEqualizer(background, 1.25)
-	paintLogo(background, logo, 80, 60, 0.3, 0.4, 0.2)
-	drawBorder(background, color.RGBA{R: 1, G: 2, B: 3, A: 255})
+	drawEqualizer(render.RGBASurface(background), 1.25)
+	paintLogo(render.RGBASurface(background), logo, 80, 60, 0.3, 0.4, 0.2)
+	drawBorder(render.RGBASurface(background), color.RGBA{R: 1, G: 2, B: 3, A: 255})
 	if got := background.RGBAAt(0, 0); got != (color.RGBA{R: 1, G: 2, B: 3, A: 255}) {
 		t.Fatalf("drawBorder corner = %#v", got)
 	}
 
-	oldFrames := rotoFrames
-	rotoBackground = nil
-	drawRotozoom(background, logo, 0.75)
-	if rotoFrames != oldFrames+1 || rotoBackground == nil {
-		t.Fatalf("drawRotozoom state: frames=%d background=%v", rotoFrames, rotoBackground != nil)
-	}
-	rotoBackground = nil
-
-	fillRect(background, image.Rect(-4, -3, 3, 2), color.RGBA{R: 20, A: 255})
+	fillRect(render.RGBASurface(background), image.Rect(-4, -3, 3, 2), color.RGBA{R: 20, A: 255})
 	if got := background.RGBAAt(0, 0); got != (color.RGBA{R: 20, A: 255}) {
 		t.Fatalf("clipped fillRect pixel = %#v", got)
 	}
-	fillRect(background, image.Rect(300, 300, 302, 302), color.RGBA{A: 255})
-	drawBorder(image.NewRGBA(image.Rectangle{}), color.RGBA{A: 255})
+	fillRect(render.RGBASurface(background), image.Rect(300, 300, 302, 302), color.RGBA{A: 255})
+	drawBorder(render.RGBASurface(image.NewRGBA(image.Rectangle{})), color.RGBA{A: 255})
 	if got := readRGBA(newTestFramebuffer(1, 1), image.Pt(0, 0)); got != (color.RGBA{}) {
 		t.Fatalf("readRGBA on blank screen = %#v", got)
 	}
@@ -179,12 +173,12 @@ func TestFramebufferDrawingHelpers(t *testing.T) {
 	}
 
 	large := image.NewRGBA(image.Rect(0, 0, 120, 40))
-	drawFPS(large, 59.9)
+	drawFPS(render.RGBASurface(large), 59.9)
 	if countOpaque(large) == 0 {
 		t.Fatal("drawFPS did not paint a sufficiently large canvas")
 	}
 	small := image.NewRGBA(image.Rect(0, 0, 8, 8))
-	drawFPS(small, math.NaN())
+	drawFPS(render.RGBASurface(small), math.NaN())
 	if countOpaque(small) != 0 {
 		t.Fatal("drawFPS modified a too-small canvas")
 	}
@@ -201,6 +195,63 @@ func TestFramebufferDrawingHelpers(t *testing.T) {
 		if got := (color.RGBA{R: r, G: g, B: b, A: 255}); got != tc.want {
 			t.Errorf("hsv(%v,1,1) = %#v, want %#v", tc.hue, got, tc.want)
 		}
+	}
+}
+
+func TestPackedSurfacePreservesDemoScenes(t *testing.T) {
+	logo, err := loadLogo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []image.Point{{X: 400, Y: 1280}, {X: 1280, Y: 400}} {
+		t.Run(size.String(), func(t *testing.T) {
+			bounds := image.Rect(7, -3, 7+size.X, -3+size.Y)
+			stride := 4*size.X + 20
+			packed := &pixel.XRGB8888Image{Buffer: pixel.Buffer{
+				Rect: bounds, Stride: stride, Pix: make([]byte, stride*size.Y),
+			}}
+			for i := range packed.Pix {
+				packed.Pix[i] = 0x6c
+			}
+			rgba := image.NewRGBA(bounds)
+			original, direct := render.RGBASurface(rgba), render.XRGBSurface(packed)
+			var rgbaRoto, packedRoto rotozoom
+
+			for _, phase := range []struct {
+				name   string
+				render func()
+			}{
+				{"color chart", func() {
+					drawColorChart(original, logo, 0.5)
+					drawColorChart(direct, logo, 0.5)
+				}},
+				{"rotozoom first frame", func() {
+					rgbaRoto.draw(original, logo, 1.375)
+					packedRoto.draw(direct, logo, 1.375)
+				}},
+				{"rotozoom with cached background", func() {
+					rgbaRoto.draw(original, logo, 2.125)
+					packedRoto.draw(direct, logo, 2.125)
+				}},
+			} {
+				phase.render()
+				drawFPS(original, 59.9)
+				drawFPS(direct, 59.9)
+				for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+					for x := bounds.Min.X; x < bounds.Max.X; x++ {
+						if got, want := packed.RGBAAt(x, y), rgba.RGBAAt(x, y); got != want {
+							t.Fatalf("%s pixel (%d,%d) = %v, want %v", phase.name, x, y, got, want)
+						}
+					}
+					rowEnd := (y - bounds.Min.Y + 1) * stride
+					for _, pad := range packed.Pix[rowEnd-20 : rowEnd] {
+						if pad != 0x6c {
+							t.Fatalf("%s changed row %d padding", phase.name, y)
+						}
+					}
+				}
+			}
+		})
 	}
 }
 

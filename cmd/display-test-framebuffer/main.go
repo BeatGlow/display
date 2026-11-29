@@ -22,6 +22,7 @@ import (
 	"golang.org/x/image/math/fixed"
 
 	"github.com/BeatGlow/display"
+	render "github.com/BeatGlow/display/draw"
 	"github.com/BeatGlow/display/framebuffer"
 	"github.com/BeatGlow/display/framebuffer/fbdev"
 	"github.com/BeatGlow/display/framebuffer/kms"
@@ -29,8 +30,6 @@ import (
 
 //go:embed assets/beatglow-gray4.png
 var logoPNG []byte
-
-var rotoBackground *image.RGBA
 
 var rotoFrames int
 
@@ -53,6 +52,7 @@ func run() (err error) {
 	rotationDegrees := flag.Int("rotation", 0, "clockwise framebuffer rotation: 0, 90, 180, or 270 degrees")
 	duration := flag.Duration("duration", 0, "run time; 0 runs until interrupted")
 	fps := flag.Int("fps", 60, "animation refresh rate (1-120 Hz; KMS waits for vblank)")
+	rgbaOnly := flag.Bool("rgba", false, "use an RGBA render target for comparison")
 	screenshot := flag.String("screenshot", "", "write the final framebuffer image as a PNG")
 	flag.Parse()
 	if flag.NArg() != 0 {
@@ -93,9 +93,10 @@ func run() (err error) {
 	if err != nil {
 		return err
 	}
+	var screenshotSource image.Image = screen
 	defer func() {
 		if *screenshot != "" && err == nil {
-			err = errors.Join(err, saveScreenshot(screen, *screenshot))
+			err = errors.Join(err, saveScreenshot(screenshotSource, *screenshot))
 		}
 		err = errors.Join(err, screen.Close())
 	}()
@@ -132,12 +133,29 @@ func run() (err error) {
 		return fmt.Errorf("turn display on: %w", err)
 	}
 
-	canvas := image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
+	var canvas render.Surface
 	directDraw := false
-	if buffered, ok := screen.(interface{ DrawBuffer() *image.RGBA }); ok {
-		canvas = buffered.DrawBuffer()
-		directDraw = true
+	presenter, presentsFrames := screen.(interface {
+		NewRenderTarget() render.Surface
+		PresentFrame(render.Surface) (kms.FrameTiming, error)
+	})
+	switch {
+	case presentsFrames:
+		if *rgbaOnly {
+			canvas = render.RGBASurface(image.NewRGBA(bounds))
+		} else {
+			canvas = presenter.NewRenderTarget()
+		}
+		screenshotSource = canvas.Image()
+	default:
+		if buffered, ok := screen.(interface{ DrawBuffer() *image.RGBA }); ok {
+			canvas = render.RGBASurface(buffered.DrawBuffer())
+			directDraw = true
+		} else {
+			canvas = render.RGBASurface(image.NewRGBA(bounds))
+		}
 	}
+	var roto rotozoom
 	ticker := time.NewTicker(time.Second / time.Duration(*fps))
 	defer ticker.Stop()
 	started := time.Now()
@@ -150,10 +168,11 @@ func run() (err error) {
 	var previousFrame time.Time
 	var measuredFPS float64
 	var drawTime, copyTime, refreshTime time.Duration
+	var frameTiming kms.FrameTiming
 	defer func() {
 		elapsed := time.Since(started).Seconds()
 		if elapsed > 0 {
-			fmt.Printf("Completed %d frames in %.1fs (%.1f Hz); average draw %.1f ms, copy %.1f ms, refresh %.1f ms.\n",
+			fmt.Printf("Completed %d frames in %.3fs (%.2f Hz); average draw %.1f ms, copy %.1f ms, refresh %.1f ms.\n",
 				frames,
 				elapsed,
 				float64(frames)/elapsed,
@@ -161,6 +180,11 @@ func run() (err error) {
 				float64(copyTime.Microseconds())/float64(max(frames, 1))/1000,
 				float64(refreshTime.Microseconds())/float64(max(frames, 1))/1000,
 			)
+			if presentsFrames {
+				fmt.Printf("Average scanout preparation %.2f ms, page flip wait/queue %.2f ms.\n",
+					float64(frameTiming.Scanout.Microseconds())/float64(max(frames, 1))/1000,
+					float64(frameTiming.PageFlip.Microseconds())/float64(max(frames, 1))/1000)
+			}
 			fmt.Printf("Average rotozoom stages over %d frames: background %.2f ms, rings %.2f ms, equalizer %.2f ms, logo %.2f ms, markers %.2f ms, FPS label %.2f ms.\n",
 				rotoFrames,
 				float64(rotoBackgroundTime.Microseconds())/float64(max(rotoFrames, 1))/1000,
@@ -203,21 +227,28 @@ func run() (err error) {
 				fmt.Println("Color and grayscale checks complete; starting the logo rotozoom.")
 				rotating = true
 			}
-			drawRotozoom(canvas, logo, elapsed.Seconds()-chartDuration.Seconds())
+			roto.draw(canvas, logo, elapsed.Seconds()-chartDuration.Seconds())
 		}
 		fpsStarted := time.Now()
 		drawFPS(canvas, measuredFPS)
 		fpsOverlayTime += time.Since(fpsStarted)
 		drawTime += time.Since(drawStarted)
-		if !directDraw {
+		if !presentsFrames && !directDraw {
 			copyStarted := time.Now()
-			if err := copyFrame(screen, canvas); err != nil {
+			if err := copyFrame(screen, canvas.Image()); err != nil {
 				return err
 			}
 			copyTime += time.Since(copyStarted)
 		}
 		refreshStarted := time.Now()
-		if err := screen.Refresh(); err != nil {
+		if presentsFrames {
+			timing, err := presenter.PresentFrame(canvas)
+			if err != nil {
+				return fmt.Errorf("present framebuffer output: %w", err)
+			}
+			frameTiming.Scanout += timing.Scanout
+			frameTiming.PageFlip += timing.PageFlip
+		} else if err := screen.Refresh(); err != nil {
 			return fmt.Errorf("refresh framebuffer output: %w", err)
 		}
 		refreshTime += time.Since(refreshStarted)
@@ -226,7 +257,7 @@ func run() (err error) {
 	}
 }
 
-func saveScreenshot(screen display.Display, path string) error {
+func saveScreenshot(screen image.Image, path string) error {
 	bounds := screen.Bounds()
 	preview := image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
 	draw.Draw(preview, preview.Bounds(), screen, bounds.Min, draw.Src)
@@ -244,7 +275,7 @@ func saveScreenshot(screen display.Display, path string) error {
 	return nil
 }
 
-func copyFrame(screen display.Display, frame *image.RGBA) error {
+func copyFrame(screen display.Display, frame image.Image) error {
 	if copier, ok := screen.(interface{ CopyFrom(image.Image) error }); ok {
 		return copier.CopyFrom(frame)
 	}
@@ -252,7 +283,7 @@ func copyFrame(screen display.Display, frame *image.RGBA) error {
 	return nil
 }
 
-func drawFPS(dst *image.RGBA, fps float64) {
+func drawFPS(dst render.Surface, fps float64) {
 	label := fmt.Sprintf("%4.1f FPS", fps)
 	width := len(label)*7 + 14
 	if dst.Bounds().Dx() < width+12 || dst.Bounds().Dy() < 26 {
@@ -260,10 +291,10 @@ func drawFPS(dst *image.RGBA, fps float64) {
 	}
 	fillRect(dst, image.Rect(6, 6, 6+width, 26), color.RGBA{R: 5, G: 10, B: 24, A: 255})
 	drawer := font.Drawer{
-		Dst:  dst,
+		Dst:  dst.Image(),
 		Src:  image.NewUniform(color.RGBA{R: 70, G: 245, B: 255, A: 255}),
 		Face: basicfont.Face7x13,
-		Dot:  fixed.P(13, 21),
+		Dot:  fixed.P(13+dst.Bounds().Min.X, 21+dst.Bounds().Min.Y),
 	}
 	drawer.DrawString(label)
 }
@@ -339,7 +370,7 @@ func loadLogo() (*image.Gray, error) {
 	return gray, nil
 }
 
-func drawColorChart(dst *image.RGBA, logo *image.Gray, elapsed float64) {
+func drawColorChart(dst render.Surface, logo *image.Gray, elapsed float64) {
 	bounds := dst.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
 	columns := make([][3]uint8, w)
@@ -349,14 +380,14 @@ func drawColorChart(dst *image.RGBA, logo *image.Gray, elapsed float64) {
 	}
 	for y := 0; y < h; y++ {
 		brightness := 0.08 + 0.13*float64(h-y)/float64(h)
-		for x := 0; x < w; x++ {
-			c := columns[x]
-			setPixel(dst, x, y, color.RGBA{
+		row := dst.Row(bounds.Min.Y + y)
+		for x, c := range columns {
+			row.Set(x, dst.Encode(color.RGBA{
 				R: uint8(float64(c[0]) * brightness),
 				G: uint8(float64(c[1]) * brightness),
 				B: uint8(float64(c[2]) * brightness),
 				A: 255,
-			})
+			}))
 		}
 	}
 	palette := []color.RGBA{
@@ -390,16 +421,20 @@ func drawColorChart(dst *image.RGBA, logo *image.Gray, elapsed float64) {
 	drawBorder(dst, color.RGBA{R: 70, G: 220, B: 255, A: 255})
 }
 
-func drawRotozoom(dst *image.RGBA, logo *image.Gray, elapsed float64) {
+type rotozoom struct {
+	background render.Surface
+}
+
+func (r *rotozoom) draw(dst render.Surface, logo *image.Gray, elapsed float64) {
 	rotoFrames++
 	bounds := dst.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
 	backgroundStarted := time.Now()
-	if rotoBackground == nil || rotoBackground.Bounds().Size() != bounds.Size() {
-		rotoBackground = image.NewRGBA(bounds)
-		drawRotozoomBackground(rotoBackground)
+	if r.background.Bounds() != bounds {
+		r.background = dst.NewCompatible()
+		drawRotozoomBackground(r.background)
 	}
-	copy(dst.Pix, rotoBackground.Pix)
+	dst.CopyFrom(r.background)
 	rotoBackgroundTime += time.Since(backgroundStarted)
 	centerX, centerY := float64(w)/2, float64(h)/2
 	minDimension := float64(min(w, h))
@@ -411,9 +446,7 @@ func drawRotozoom(dst *image.RGBA, logo *image.Gray, elapsed float64) {
 			x := int(math.Round(centerX + math.Cos(angle)*radius))
 			y := int(math.Round(centerY + math.Sin(angle)*radius))
 			r, g, b := hsv(float64(step)/360+elapsed*0.04, 0.95, 0.9)
-			if image.Pt(x, y).In(dst.Bounds()) {
-				setPixel(dst, x, y, color.RGBA{R: r, G: g, B: b, A: 255})
-			}
+			setPixel(dst, x, y, color.RGBA{R: r, G: g, B: b, A: 255})
 		}
 	}
 	rotoRingTime += time.Since(ringsStarted)
@@ -434,7 +467,7 @@ func drawRotozoom(dst *image.RGBA, logo *image.Gray, elapsed float64) {
 	rotoMarkerTime += time.Since(markersStarted)
 }
 
-func drawRotozoomBackground(dst *image.RGBA) {
+func drawRotozoomBackground(dst render.Surface) {
 	w, h := dst.Bounds().Dx(), dst.Bounds().Dy()
 	colors := make([][3]uint8, w)
 	for x := range w {
@@ -443,15 +476,19 @@ func drawRotozoomBackground(dst *image.RGBA) {
 	}
 	for y := range h {
 		level := uint16(26 + 36*(h-y)/max(h, 1))
-		row := dst.Pix[y*dst.Stride:]
+		row := dst.Row(dst.Bounds().Min.Y + y)
 		for x, c := range colors {
-			i := x * 4
-			row[i], row[i+1], row[i+2], row[i+3] = uint8(uint16(c[0])*level>>8), uint8(uint16(c[1])*level>>8), uint8(uint16(c[2])*level>>8), 255
+			row.Set(x, dst.Encode(color.RGBA{
+				R: uint8(uint16(c[0]) * level >> 8),
+				G: uint8(uint16(c[1]) * level >> 8),
+				B: uint8(uint16(c[2]) * level >> 8),
+				A: 255,
+			}))
 		}
 	}
 }
 
-func drawEqualizer(dst *image.RGBA, elapsed float64) {
+func drawEqualizer(dst render.Surface, elapsed float64) {
 	w, h := dst.Bounds().Dx(), dst.Bounds().Dy()
 	count := min(36, max(12, w/24))
 	barWidth := max(1, w/(count*2))
@@ -466,7 +503,7 @@ func drawEqualizer(dst *image.RGBA, elapsed float64) {
 	}
 }
 
-func paintLogo(dst *image.RGBA, logo *image.Gray, centerX, centerY, scale, angle, hueOffset float64) {
+func paintLogo(dst render.Surface, logo *image.Gray, centerX, centerY, scale, angle, hueOffset float64) {
 	width, height := float64(logo.Bounds().Dx()), float64(logo.Bounds().Dy())
 	cosine, sine := math.Cos(angle), math.Sin(angle)
 	stepX, stepY := cosine/scale, -sine/scale
@@ -478,39 +515,32 @@ func paintLogo(dst *image.RGBA, logo *image.Gray, centerX, centerY, scale, angle
 	maxX := min(dst.Bounds().Dx(), int(math.Ceil(centerX+extentX)))
 	minY := max(0, int(math.Floor(centerY-extentY)))
 	maxY := min(dst.Bounds().Dy(), int(math.Ceil(centerY+extentY)))
-	palette := make([][3]uint8, int(width))
+	palette := make([]uint32, int(width))
 	for x := range palette {
-		palette[x][0], palette[x][1], palette[x][2] = hsv(float64(x)/width+hueOffset, 0.78, 1)
+		r, g, b := hsv(float64(x)/width+hueOffset, 0.78, 1)
+		palette[x] = dst.Encode(color.RGBA{R: r, G: g, B: b, A: 255})
 	}
 	for y := minY; y < maxY; y++ {
 		dx := float64(minX) + 0.5 - centerX
 		dy := float64(y) + 0.5 - centerY
 		sourceX := int64(((dx*cosine+dy*sine)/scale + width/2) * 65536)
 		sourceY := int64(((-dx*sine+dy*cosine)/scale + height/2) * 65536)
-		rowOffset := y*dst.Stride + minX*4
+		row := dst.Row(dst.Bounds().Min.Y + y)
 		for x := minX; x < maxX; x++ {
 			if sourceX >= 0 && sourceY >= 0 && sourceX < int64(width*65536) && sourceY < int64(height*65536) {
 				sx, sy := int(sourceX>>16), int(sourceY>>16)
 				alpha := 255 - logo.Pix[sy*logo.Stride+sx]
 				if alpha >= 4 {
-					c := palette[sx]
-					i := rowOffset
-					inverse := uint16(255 - alpha)
-					a := uint16(alpha)
-					dst.Pix[i] = uint8((uint16(c[0])*a + uint16(dst.Pix[i])*inverse) / 255)
-					dst.Pix[i+1] = uint8((uint16(c[1])*a + uint16(dst.Pix[i+1])*inverse) / 255)
-					dst.Pix[i+2] = uint8((uint16(c[2])*a + uint16(dst.Pix[i+2])*inverse) / 255)
-					dst.Pix[i+3] = 255
+					row.BlendOpaque(x, palette[sx], alpha)
 				}
 			}
 			sourceX += stepXFixed
 			sourceY += stepYFixed
-			rowOffset += 4
 		}
 	}
 }
 
-func drawBorder(dst *image.RGBA, c color.RGBA) {
+func drawBorder(dst render.Surface, c color.RGBA) {
 	w, h := dst.Bounds().Dx(), dst.Bounds().Dy()
 	if w == 0 || h == 0 {
 		return
@@ -525,18 +555,13 @@ func drawBorder(dst *image.RGBA, c color.RGBA) {
 	}
 }
 
-func fillRect(dst *image.RGBA, rect image.Rectangle, c color.RGBA) {
-	rect = rect.Intersect(dst.Bounds())
-	for y := rect.Min.Y; y < rect.Max.Y; y++ {
-		for x := rect.Min.X; x < rect.Max.X; x++ {
-			setPixel(dst, x, y, c)
-		}
-	}
+func fillRect(dst render.Surface, rect image.Rectangle, c color.RGBA) {
+	dst.FillRect(rect.Add(dst.Bounds().Min), c)
 }
 
-func setPixel(dst *image.RGBA, x, y int, c color.RGBA) {
-	index := y*dst.Stride + x*4
-	dst.Pix[index], dst.Pix[index+1], dst.Pix[index+2], dst.Pix[index+3] = c.R, c.G, c.B, c.A
+func setPixel(dst render.Surface, x, y int, c color.RGBA) {
+	origin := dst.Bounds().Min
+	dst.SetRGBA(origin.X+x, origin.Y+y, c)
 }
 
 func hsv(hue, saturation, value float64) (uint8, uint8, uint8) {
