@@ -56,8 +56,27 @@ standard conversion without an additional clip.
 For a partial update, set `opts.Clip` and pass the same full image rectangles.
 On integer scrolling, translate `imageRect`, copy the overlapping packed
 pixels, and blit the newly exposed area. Nearest and blue noise quantize each
-pixel independently. Floyd–Steinberg replays diffusion from the image origin
-through the last affected row so the result matches a full render.
+pixel independently. Uncached Floyd–Steinberg replays diffusion from the image
+origin through the last affected row.
+
+For repeated Floyd–Steinberg redraws of the same image, keep a cache with the
+blit options:
+
+```go
+var cache draw.FloydSteinbergCache
+opts := &draw.BlitOptions{
+    Dither:         draw.DitherFloydSteinberg,
+    DiffusionCache: &cache,
+}
+draw.Blit(screen, imageRect, photo, photo.Bounds(), opts)
+opts.Clip = &dirtyRect
+draw.Blit(screen, imageRect, photo, photo.Bounds(), opts)
+```
+
+The first call renders and stores one packed frame. Later calls can redraw
+an arbitrary clip or translate the image without resampling or replaying
+diffusion. Call `cache.Reset()` after editing the source pixels in place.
+Leave the cache unset for a one-off redraw or a source that changes every frame.
 
 Draw text, menus, and vector overlays with the ordinary drawing functions.
 Call the display's refresh method after completing the frame.

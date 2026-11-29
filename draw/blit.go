@@ -29,6 +29,9 @@ type BlitOptions struct {
 	// Clip limits writes without changing the image transform or dither origin.
 	// A nil Clip uses the entire destination rectangle.
 	Clip *image.Rectangle
+	// DiffusionCache optionally reuses a packed Floyd–Steinberg render across
+	// clips and translations. Call Reset after changing the source pixels.
+	DiffusionCache *FloydSteinbergCache
 }
 
 // Blit replaces pixels in dr with the source region sr, which must be within
@@ -44,8 +47,8 @@ type BlitOptions struct {
 //
 // Keep dr and sr at their full image extents when repainting a subregion,
 // using Clip to select that region. For scrolling, translate dr and keep sr
-// fixed. Floyd–Steinberg replays all preceding diffusion through the last row
-// written, so even a small clip near the bottom can cost nearly a full blit.
+// fixed. Without a DiffusionCache, Floyd–Steinberg replays preceding diffusion
+// through the last row written.
 func Blit(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, opts *BlitOptions) {
 	if opts == nil {
 		opts = &BlitOptions{}
@@ -74,6 +77,9 @@ func Blit(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, op
 
 	read := write
 	if opts.Dither == DitherFloydSteinberg {
+		if cache := opts.DiffusionCache; cache != nil && cache.blit(dst, dr, src, sr, write, model) {
+			return
+		}
 		read = dr
 		read.Max.Y = write.Max.Y
 	}
