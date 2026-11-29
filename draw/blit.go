@@ -4,7 +4,7 @@ import (
 	"image"
 	"image/color"
 
-	xdraw "golang.org/x/image/draw"
+	"golang.org/x/image/draw"
 
 	"github.com/BeatGlow/display/pixel"
 )
@@ -26,9 +26,11 @@ const (
 // BlitOptions controls an individual [Blit].
 type BlitOptions struct {
 	Dither DitherMode
+
 	// Clip limits writes without changing the image transform or dither origin.
 	// A nil Clip uses the entire destination rectangle.
 	Clip *image.Rectangle
+
 	// DiffusionCache optionally reuses a packed Floyd–Steinberg render across
 	// clips and translations. Call Reset after changing the source pixels.
 	DiffusionCache *FloydSteinbergCache
@@ -91,7 +93,7 @@ func Blit(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, op
 		if scaled {
 			resampleBlit(rgba, dr, src, sr)
 		} else {
-			xdraw.Draw(rgba, read, src, sr.Min.Add(read.Min.Sub(dr.Min)), xdraw.Src)
+			draw.Draw(rgba, read, src, sr.Min.Add(read.Min.Sub(dr.Min)), draw.Src)
 		}
 	}
 

@@ -8,7 +8,7 @@ import (
 	"image/color"
 	"math"
 
-	xdraw "golang.org/x/image/draw"
+	"golang.org/x/image/draw"
 )
 
 // resampleBlit limits the separable tent filter's intermediate image to the
@@ -18,7 +18,7 @@ func resampleBlit(dst *image.RGBA, dr image.Rectangle, src image.Image, sr image
 	clip := dst.Bounds().Sub(dr.Min)
 	_, uniform := src.(*image.Uniform)
 	if uniform || (clip.Dx() > dr.Dx()/2 && clip.Dy() > dr.Dy()/2) {
-		xdraw.BiLinear.Scale(dst, dr, src, sr, xdraw.Src, nil)
+		draw.BiLinear.Scale(dst, dr, src, sr, draw.Src, nil)
 		return
 	}
 
@@ -94,7 +94,7 @@ type tentSpan struct {
 
 func tentSpans(start, end, dstSize, srcSize int) ([]tentSpan, []float64) {
 	ratio := float64(srcSize) / float64(dstSize)
-	kernel := xdraw.BiLinear
+	kernel := draw.BiLinear
 	stretch := max(1, ratio)
 	radius, argument := kernel.Support*stretch, 1/stretch
 	spans := make([]tentSpan, end-start)
