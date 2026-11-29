@@ -39,11 +39,11 @@ func BenchmarkMappedRotation90(b *testing.B) {
 	var buffers [2]scanoutBuffer
 	for i := range buffers {
 		create := dumbBuffer{width: width, height: height, bpp: 32}
-		if err := ioctl.Do(file.Fd(), ioctl.Pointer(ioctl.Read|ioctl.Write, &create, drmModeCreateDumb), &create); err != nil {
+		if err := ioctl.Do(file.Fd(), ioctl.Read|ioctl.Write, drmModeCreateDumb, &create); err != nil {
 			b.Fatal(err)
 		}
 		mapping := dumbMap{handle: create.handle}
-		if err := ioctl.Do(file.Fd(), ioctl.Pointer(ioctl.Read|ioctl.Write, &mapping, drmModeMapDumb), &mapping); err != nil {
+		if err := ioctl.Do(file.Fd(), ioctl.Read|ioctl.Write, drmModeMapDumb, &mapping); err != nil {
 			b.Fatal(err)
 		}
 		pix, err := syscall.Mmap(int(file.Fd()), int64(mapping.offset), int(create.size), syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_SHARED)

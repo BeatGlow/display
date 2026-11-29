@@ -57,14 +57,14 @@ func OpenSPI(bus, device int) (*SPI, error) {
 		f:  f,
 		fd: f.Fd(),
 	}
-	if err = ioctl.Do(c.fd, ioctl.Pointer(ioctl.Read, &c.mode, spiIOCMode), &c.mode); err != nil {
+	if err = ioctl.Do(c.fd, ioctl.Read, spiIOCMode, &c.mode); err != nil {
 		_ = f.Close()
 		return nil, err
 	}
-	if err = ioctl.Do(c.fd, ioctl.Pointer(ioctl.Read, &c.bitsPerWord, spiIOCBitsPerWord), &c.bitsPerWord); err != nil {
+	if err = ioctl.Do(c.fd, ioctl.Read, spiIOCBitsPerWord, &c.bitsPerWord); err != nil {
 		return nil, err
 	}
-	if err = ioctl.Do(c.fd, ioctl.Pointer(ioctl.Read, &c.maxSpeedHz, spiIOCMaxSpeedHz), &c.maxSpeedHz); err != nil {
+	if err = ioctl.Do(c.fd, ioctl.Read, spiIOCMaxSpeedHz, &c.maxSpeedHz); err != nil {
 		return nil, err
 	}
 
@@ -90,12 +90,12 @@ func (c *SPI) Mode() SPIMode {
 func (c *SPI) SetMode(mode SPIMode) error {
 	mode &= 0x0f
 
-	if err := ioctl.Do(c.fd, ioctl.Pointer(ioctl.Write, &mode, spiIOCMode), &mode); err != nil {
+	if err := ioctl.Do(c.fd, ioctl.Write, spiIOCMode, &mode); err != nil {
 		return err
 	}
 
 	var test SPIMode
-	if err := ioctl.Do(c.fd, ioctl.Pointer(ioctl.Read, &test, spiIOCMode), &test); err != nil {
+	if err := ioctl.Do(c.fd, ioctl.Read, spiIOCMode, &test); err != nil {
 		return err
 	}
 
@@ -119,7 +119,7 @@ func (c *SPI) SetBitsPerWord(bits uint8) error {
 	}
 
 	if c.bitsPerWord != bits {
-		if err := ioctl.Do(c.fd, ioctl.Pointer(ioctl.Write, &bits, spiIOCBitsPerWord), &bits); err != nil {
+		if err := ioctl.Do(c.fd, ioctl.Write, spiIOCBitsPerWord, &bits); err != nil {
 			return err
 		}
 		c.bitsPerWord = bits
@@ -141,7 +141,7 @@ func (c *SPI) SetMaxSpeed(v int) error {
 
 	u := uint32(v)
 	if c.maxSpeedHz != u {
-		if err := ioctl.Do(c.fd, ioctl.Pointer(ioctl.Write, &u, spiIOCMaxSpeedHz), &u); err != nil {
+		if err := ioctl.Do(c.fd, ioctl.Write, spiIOCMaxSpeedHz, &u); err != nil {
 			return err
 		}
 		c.maxSpeedHz = u

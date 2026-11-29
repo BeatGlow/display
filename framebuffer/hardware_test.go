@@ -64,9 +64,9 @@ func logDRMVersion(t *testing.T, path string) {
 		}
 	}()
 
+	const drmVersionRequest = 0x6400
 	var version drmVersion
-	command := ioctl.Pointer(ioctl.Read|ioctl.Write, &version, 0x6400)
-	if err := ioctl.Do(device.Fd(), command, &version); err != nil {
+	if err := ioctl.Do(device.Fd(), ioctl.Read|ioctl.Write, drmVersionRequest, &version); err != nil {
 		t.Logf("DRM version ioctl for %q failed: %v", path, err)
 		return
 	}
@@ -76,7 +76,7 @@ func logDRMVersion(t *testing.T, path string) {
 	version.name = bytePointer(name)
 	version.date = bytePointer(date)
 	version.desc = bytePointer(description)
-	if err := ioctl.Do(device.Fd(), command, &version); err != nil {
+	if err := ioctl.Do(device.Fd(), ioctl.Read|ioctl.Write, drmVersionRequest, &version); err != nil {
 		t.Logf("DRM version ioctl data for %q failed: %v", path, err)
 		return
 	}
