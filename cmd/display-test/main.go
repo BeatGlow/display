@@ -36,7 +36,7 @@ func main() {
 	cePinFlag := flag.String("ce", "GPIO8", "Chip enable GPIO pin")
 	blPinFlag := flag.String("bl", "GPIO19", "Backlight GPIO pin")
 	rotateFlag := flag.String("rotate", "", "Display rotation")
-	colorFlag := flag.String("color", "mono", "Offline virtual display color model: mono, gray2, gray3level, gray4, rgb15, rgb16, yu12")
+	colorFlag := flag.String("color", "mono", "Offline virtual display color model: mono, gray2, gray3level, gray4, rgb15, rgb16, yu12, xrgb8888")
 	outputFlag := flag.String("output", "display.png", "Offline preview PNG path")
 	traceFlag := flag.String("trace", "display.trace.json", "Offline command/data trace path")
 	contrastFlag := flag.Int("contrast", -1, "Set contrast/brightness for offline checks or the Nano Every proxy (0-255)")
@@ -258,6 +258,9 @@ func main() {
 	case color.YCbCrModel:
 		bits = 12
 		fmt.Println("using color model: planar 12-bit YUV 4:2:0")
+	case pixel.XRGB8888Model:
+		bits = 24
+		fmt.Println("using color model: packed XRGB8888")
 	default:
 		fmt.Println("using color model: something else")
 	}
