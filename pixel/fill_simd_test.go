@@ -40,11 +40,14 @@ func BenchmarkFillRepeated(b *testing.B) {
 		{size: 257},
 		{size: 257, offset: 3},
 		{size: 1024},
+		{size: 1024, offset: 3},
 		{size: 8192},
 		{size: 8192, offset: 3},
 		{size: 153600},
 		{size: 153600, offset: 3},
 		{size: 1024000},
+		{size: 2048000},
+		{size: 2048000, offset: 3},
 	}
 	for _, tc := range cases {
 		b.Run(fmt.Sprintf("size=%d/offset=%d", tc.size, tc.offset), func(b *testing.B) {
