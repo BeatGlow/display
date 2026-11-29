@@ -64,7 +64,7 @@ func Blit(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, op
 	if opts.Dither == DitherNone || opts.Dither > DitherFloydSteinberg || ramps[0] == nil {
 		if scaled {
 			samples := image.NewRGBA(write)
-			xdraw.BiLinear.Scale(samples, dr, src, sr, xdraw.Src, nil)
+			resampleBlit(samples, dr, src, sr)
 			Draw(dst, write, samples, write.Min, Src)
 		} else {
 			Draw(dst, write, src, sr.Min.Add(write.Min.Sub(dr.Min)), Src)
@@ -83,7 +83,7 @@ func Blit(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, op
 		rgba = image.NewRGBA(read)
 		origin = read.Min
 		if scaled {
-			xdraw.BiLinear.Scale(rgba, dr, src, sr, xdraw.Src, nil)
+			resampleBlit(rgba, dr, src, sr)
 		} else {
 			xdraw.Draw(rgba, read, src, sr.Min.Add(read.Min.Sub(dr.Min)), xdraw.Src)
 		}

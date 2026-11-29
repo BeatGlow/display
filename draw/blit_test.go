@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"testing"
 
+	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
 	"golang.org/x/image/math/fixed"
@@ -222,6 +223,68 @@ func BenchmarkBlit(b *testing.B) {
 	for _, format := range blitFormats {
 		b.Run(format.name, func(b *testing.B) {
 			benchmarkBlit(b, format.new(256, 64), image.Rect(0, 0, 256, 64))
+		})
+	}
+}
+
+func TestBlitResamplingMatchesFullRGBA(t *testing.T) {
+	bounds := image.Rect(-6, 3, 65, 51)
+	input := image.NewNRGBA(bounds)
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			input.SetNRGBA(x, y, color.NRGBA{
+				R: uint8(37*x + y), G: uint8(8*x - 16*y), B: uint8(13*x + 23*y), A: uint8(11*x + 7*y),
+			})
+		}
+	}
+	rgba := image.NewRGBA(bounds)
+	rgba64 := image.NewRGBA64(bounds)
+	gray := image.NewGray(bounds)
+	for _, dst := range []draw.Image{rgba, rgba64, gray} {
+		draw.Draw(dst, bounds, input, bounds.Min, draw.Src)
+	}
+	yuv := func(ratio image.YCbCrSubsampleRatio) image.Image {
+		img := image.NewYCbCr(bounds, ratio)
+		for i := range img.Y {
+			img.Y[i] = uint8(i*27 + i/7)
+		}
+		for i := range img.Cb {
+			img.Cb[i], img.Cr[i] = uint8(i*57), uint8(i*43)
+		}
+		return img
+	}
+	for _, src := range []struct {
+		name string
+		img  image.Image
+	}{
+		{"RGBA", rgba}, {"NRGBA", input}, {"Gray", gray}, {"RGBA64", rgba64},
+		{"YCbCr420", yuv(image.YCbCrSubsampleRatio420)}, {"YCbCr410", yuv(image.YCbCrSubsampleRatio410)},
+		{"generic", imageOnly{rgba}},
+	} {
+		t.Run(src.name, func(t *testing.T) {
+			sr := bounds.Inset(2)
+			for _, size := range []image.Point{image.Pt(34, 17), image.Pt(93, 64), image.Pt(52, sr.Dy())} {
+				dr := image.Rectangle{Max: size}.Add(image.Pt(-9, 12))
+				want := image.NewRGBA(dr)
+				xdraw.BiLinear.Scale(want, dr, src.img, sr, xdraw.Src, nil)
+				clips := []image.Rectangle{
+					image.Rect(dr.Min.X, dr.Min.Y, dr.Min.X+1, dr.Max.Y),
+					image.Rect(dr.Max.X-5, dr.Min.Y, dr.Max.X, dr.Max.Y),
+					image.Rect(dr.Min.X, dr.Max.Y-3, dr.Max.X, dr.Max.Y),
+					image.Rect(dr.Min.X+8, dr.Min.Y+4, dr.Min.X+13, dr.Min.Y+8),
+				}
+				for _, clip := range clips {
+					got := image.NewRGBA(clip)
+					draw.Blit(got, dr, src.img, sr, nil)
+					expected := want.SubImage(clip).(*image.RGBA)
+					rowBytes := 4 * clip.Dx()
+					for y := range clip.Dy() {
+						if !bytes.Equal(got.Pix[y*got.Stride:][:rowBytes], expected.Pix[y*expected.Stride:][:rowBytes]) {
+							t.Fatalf("resize to %v, clip %v: row %d differs from the full render", size, clip, y+clip.Min.Y)
+						}
+					}
+				}
+			}
 		})
 	}
 }
