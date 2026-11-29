@@ -190,7 +190,7 @@ func (d *displayDevice) init(config *Config) error {
 
 func (d *displayDevice) resources() (cardResources, error) {
 	var r modeResources
-	if err := ioctl.Do(d.file.Fd(), ioctl.Pointer(ioctl.Read|ioctl.Write, &r, drmModeGetResources), &r); err != nil {
+	if err := ioctl.Do(d.file.Fd(), ioctl.Read|ioctl.Write, drmModeGetResources, &r); err != nil {
 		return cardResources{}, fmt.Errorf("kms: query resources: %w", err)
 	}
 	fbIDs := make([]uint32, r.countFBs)
@@ -201,7 +201,7 @@ func (d *displayDevice) resources() (cardResources, error) {
 	r.crtcPtr = slicePointer(crtcIDs)
 	r.connectorPtr = slicePointer(connectorIDs)
 	r.encoderPtr = slicePointer(encoderIDs)
-	if err := ioctl.Do(d.file.Fd(), ioctl.Pointer(ioctl.Read|ioctl.Write, &r, drmModeGetResources), &r); err != nil {
+	if err := ioctl.Do(d.file.Fd(), ioctl.Read|ioctl.Write, drmModeGetResources, &r); err != nil {
 		return cardResources{}, fmt.Errorf("kms: read resources: %w", err)
 	}
 	runtime.KeepAlive(fbIDs)
@@ -228,7 +228,7 @@ func (d *displayDevice) connector(id uint32) (connectorInfo, error) {
 	var modeProbe [1]modeInfo
 	c.kernel.countModes = uint32(len(modeProbe))
 	c.kernel.modesPtr = slicePointer(modeProbe[:])
-	if err := ioctl.Do(d.file.Fd(), ioctl.Pointer(ioctl.Read|ioctl.Write, &c.kernel, drmModeGetConnector), &c.kernel); err != nil {
+	if err := ioctl.Do(d.file.Fd(), ioctl.Read|ioctl.Write, drmModeGetConnector, &c.kernel); err != nil {
 		return connectorInfo{}, fmt.Errorf("kms: query connector %d: %w", id, err)
 	}
 	runtime.KeepAlive(modeProbe)
@@ -249,7 +249,7 @@ func (d *displayDevice) connector(id uint32) (connectorInfo, error) {
 		c.kernel.encodersPtr = slicePointer(encoders)
 		c.kernel.propsPtr = slicePointer(properties)
 		c.kernel.propValuesPtr = slicePointer(propertyValues)
-		if err := ioctl.Do(d.file.Fd(), ioctl.Pointer(ioctl.Read|ioctl.Write, &c.kernel, drmModeGetConnector), &c.kernel); err != nil {
+		if err := ioctl.Do(d.file.Fd(), ioctl.Read|ioctl.Write, drmModeGetConnector, &c.kernel); err != nil {
 			return connectorInfo{}, fmt.Errorf("kms: read connector %d data: %w", id, err)
 		}
 		runtime.KeepAlive(modes)
@@ -354,13 +354,13 @@ func (d *displayDevice) chooseCRTC(c connectorInfo, r cardResources) (uint32, er
 
 func (d *displayDevice) getEncoder(id uint32) (modeEncoder, error) {
 	e := modeEncoder{encoderID: id}
-	err := ioctl.Do(d.file.Fd(), ioctl.Pointer(ioctl.Read|ioctl.Write, &e, drmModeGetEncoder), &e)
+	err := ioctl.Do(d.file.Fd(), ioctl.Read|ioctl.Write, drmModeGetEncoder, &e)
 	return e, err
 }
 
 func (d *displayDevice) getCRTC(id uint32) (crtcState, error) {
 	c := modeCRTC{crtcID: id}
-	if err := ioctl.Do(d.file.Fd(), ioctl.Pointer(ioctl.Read|ioctl.Write, &c, drmModeGetCRTC), &c); err != nil {
+	if err := ioctl.Do(d.file.Fd(), ioctl.Read|ioctl.Write, drmModeGetCRTC, &c); err != nil {
 		return crtcState{}, err
 	}
 	return crtcState{fbID: c.fbID, x: c.x, y: c.y, modeValid: c.modeValid, mode: c.mode}, nil
@@ -377,7 +377,7 @@ func (d *displayDevice) setCRTCAt(fb uint32, mode modeInfo, connectors []uint32,
 	}
 	c.countConnectors = uint32(len(connectors))
 	c.connectorPtr = slicePointer(connectors)
-	err := ioctl.Do(d.file.Fd(), ioctl.Pointer(ioctl.Read|ioctl.Write, &c, drmModeSetCRTC), &c)
+	err := ioctl.Do(d.file.Fd(), ioctl.Read|ioctl.Write, drmModeSetCRTC, &c)
 	runtime.KeepAlive(connectors)
 	if err != nil {
 		return fmt.Errorf("kms: set CRTC: %w", err)
@@ -387,7 +387,7 @@ func (d *displayDevice) setCRTCAt(fb uint32, mode modeInfo, connectors []uint32,
 
 func (d *displayDevice) createBuffer(b *scanoutBuffer, width, height uint32) error {
 	create := dumbBuffer{width: width, height: height, bpp: 32}
-	if err := ioctl.Do(d.file.Fd(), ioctl.Pointer(ioctl.Read|ioctl.Write, &create, drmModeCreateDumb), &create); err != nil {
+	if err := ioctl.Do(d.file.Fd(), ioctl.Read|ioctl.Write, drmModeCreateDumb, &create); err != nil {
 		return fmt.Errorf("kms: create dumb buffer: %w", err)
 	}
 	b.handle, b.pitch, b.size = create.handle, create.pitch, create.size
@@ -395,12 +395,12 @@ func (d *displayDevice) createBuffer(b *scanoutBuffer, width, height uint32) err
 		return errors.New("kms: scanout buffer is too large for this process")
 	}
 	add := framebufferAdd{width: width, height: height, pitch: create.pitch, bpp: 32, depth: 24, handle: create.handle}
-	if err := ioctl.Do(d.file.Fd(), ioctl.Pointer(ioctl.Read|ioctl.Write, &add, drmModeAddFB), &add); err != nil {
+	if err := ioctl.Do(d.file.Fd(), ioctl.Read|ioctl.Write, drmModeAddFB, &add); err != nil {
 		return fmt.Errorf("kms: add framebuffer: %w", err)
 	}
 	b.fbID = add.fbID
 	mapReq := dumbMap{handle: b.handle}
-	if err := ioctl.Do(d.file.Fd(), ioctl.Pointer(ioctl.Read|ioctl.Write, &mapReq, drmModeMapDumb), &mapReq); err != nil {
+	if err := ioctl.Do(d.file.Fd(), ioctl.Read|ioctl.Write, drmModeMapDumb, &mapReq); err != nil {
 		return fmt.Errorf("kms: map dumb buffer: %w", err)
 	}
 	pix, err := syscall.Mmap(int(d.file.Fd()), int64(mapReq.offset), int(b.size), syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_SHARED)
@@ -420,14 +420,14 @@ func (d *displayDevice) destroyBuffer(b *scanoutBuffer) error {
 		b.pix = nil
 	}
 	if b.fbID != 0 {
-		if err := ioctl.Do(d.file.Fd(), ioctl.Pointer(ioctl.Read|ioctl.Write, &b.fbID, drmModeRMFB), &b.fbID); err != nil && first == nil {
+		if err := ioctl.Do(d.file.Fd(), ioctl.Read|ioctl.Write, drmModeRMFB, &b.fbID); err != nil && first == nil {
 			first = err
 		}
 		b.fbID = 0
 	}
 	if b.handle != 0 {
 		request := dumbDestroy{handle: b.handle}
-		if err := ioctl.Do(d.file.Fd(), ioctl.Pointer(ioctl.Read|ioctl.Write, &request, drmModeDestroyDumb), &request); err != nil && first == nil {
+		if err := ioctl.Do(d.file.Fd(), ioctl.Read|ioctl.Write, drmModeDestroyDumb, &request); err != nil && first == nil {
 			first = err
 		}
 		b.handle = 0
@@ -507,7 +507,7 @@ func (d *displayDevice) Refresh() error {
 		}
 	}
 	flip := pageFlip{crtcID: d.crtcID, fbID: back.fbID, flags: drmModePageFlipEvent}
-	if err := ioctl.Do(d.file.Fd(), ioctl.Pointer(ioctl.Read|ioctl.Write, &flip, drmModePageFlip), &flip); err != nil {
+	if err := ioctl.Do(d.file.Fd(), ioctl.Read|ioctl.Write, drmModePageFlip, &flip); err != nil {
 		return fmt.Errorf("kms: queue page flip: %w", err)
 	}
 	d.pendingIndex = backIndex

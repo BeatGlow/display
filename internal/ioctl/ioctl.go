@@ -2,8 +2,8 @@ package ioctl
 
 import (
 	"fmt"
-	"reflect"
 	"syscall"
+	"unsafe"
 )
 
 // Mode is the IOCTL mode.
@@ -26,16 +26,15 @@ func (c Command) String() string {
 	return fmt.Sprintf("ioctl (%d bytes) 0x%04x", c>>16&ioctlSizeMask, uintptr(c&0xffff))
 }
 
-// Do executes the ioctl [Command] using ptr as its argument.
-func Do(fd uintptr, command Command, ptr any) error {
-	var p uintptr
+// Do encodes and executes an ioctl request using the size and address of *ptr.
+// T must have the layout of the kernel's argument type.
+func Do[T any](fd uintptr, mode Mode, request uintptr, ptr *T) error {
+	command := Encode(mode, uint16(unsafe.Sizeof(*ptr)), request)
+	return doPointer(fd, command, unsafe.Pointer(ptr))
+}
 
-	if ptr != nil {
-		v := reflect.ValueOf(ptr)
-		p = v.Pointer()
-	}
-
-	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, uintptr(command), p)
+func doPointer(fd uintptr, command Command, ptr unsafe.Pointer) error {
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, uintptr(command), uintptr(ptr))
 	if errno != 0 {
 		return fmt.Errorf("ioctl %s failed: %v", command, errno)
 	}
@@ -49,10 +48,4 @@ func Call(fd, command, arg uintptr) error {
 		return fmt.Errorf("ioctl %s failed: %v", Command(command), errno)
 	}
 	return nil
-}
-
-// Pointer encodes an ioctl request with [Encode] for a value of the same type as ref.
-func Pointer(mode Mode, ref any, cmd uintptr) Command {
-	size := uint16(reflect.TypeOf(ref).Elem().Size())
-	return Encode(mode, size, cmd)
 }
