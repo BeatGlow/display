@@ -96,3 +96,55 @@ The rig exposes no 90°/270° fbdev rotation, and its KMS plane
 advertises only 0°/180° rotation; this backend currently uses software
 rotation. The KMS backend uses legacy modesetting/page flips and does not yet
 set DRM plane rotation properties, so the rig cannot take a kernel 90° path.
+
+## Packed XRGB render targets
+
+KMS can supply a software render target through `NewRenderTarget`. The demo
+uses the same drawing operations on the packed XRGB8888 target and its RGBA
+fallback. `PresentFrame` copies or rotates the target into a free scanout
+buffer. The renderer can reuse its software target as soon as the call returns.
+
+The following measurements are from a Raspberry Pi 4 Model B Rev 1.5 running
+Linux ARM64 and Go 1.27.3. The HDMI output used its native 400×1280 mode with
+a 60 FPS request and the unchanged, unscaled chart and rotozoom. The display
+sidecar was stopped for the measurements and resumed afterward. The values are
+medians of three interleaved eight-second runs per format and orientation.
+
+| Target | Rotation | FPS | Relative to 0° | Draw (ms) | Scanout preparation (ms) | Page-flip wait and queue (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| XRGB | 0° | 58.64 | 100.0% | 7.5 | 1.24 | 8.15 |
+| XRGB | 90° | 57.70 | 98.4% | 7.6 | 1.65 | 7.98 |
+| XRGB | 180° | 57.77 | 98.5% | 7.6 | 1.57 | 8.06 |
+| XRGB | 270° | 55.90 | 95.3% | 6.7 | 4.91 | 6.14 |
+| RGBA | 0° | 58.02 | 100.0% | 7.4 | 1.79 | 7.91 |
+| RGBA | 90° | 57.65 | 99.4% | 7.5 | 1.68 | 8.01 |
+| RGBA | 180° | 57.77 | 99.6% | 7.5 | 1.57 | 8.07 |
+| RGBA | 270° | 55.92 | 96.4% | 6.7 | 4.98 | 6.04 |
+
+The paired 90° packed runs reached 98.3–98.6% of the corresponding 0° runs.
+The original demo on this Pi measured 59.5 FPS at 0° and 59.4 FPS at 90° in
+one run per orientation before the render-target change. After rebasing past
+PRs #36 and #37, a packed XRGB confirmation run measured 58.28 FPS at 0°
+and 57.65 FPS at 90° (98.9%). The merged pixel fill routines are outside the
+draw and scanout paths measured here.
+
+The scanout-only benchmark uses 400×1280 heap buffers. It includes the copy
+or transpose and any format conversion. The five-sample medians are below.
+
+| Rotation | RGBA (ms) | Packed XRGB (ms) |
+| --- | ---: | ---: |
+| 0° | 1.86 | 0.91 |
+| 90° | 1.37 | 1.33 |
+| 180° | 1.10 | 1.07 |
+| 270° | 3.56 | 3.09 |
+
+Run the demo on the connected DRM card and change `-rotation` to compare the
+orientations. Add `-rgba` for the RGBA control with the same timings.
+
+```sh
+go run ./cmd/display-test-framebuffer -backend kms -kms-device /dev/dri/card1 \
+  -connector HDMI-A-1 -width 400 -height 1280 -rotation 90 -fps 60 -duration 8s
+
+go test ./internal/buffer -run '^$' -bench '^BenchmarkScanout400x1280$' \
+  -benchmem -benchtime=400ms -count=5
+```
