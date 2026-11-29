@@ -43,6 +43,8 @@ const (
 	FormatYU12
 	// FormatGray3Level identifies the packed three-level grayscale format.
 	FormatGray3Level
+	// FormatXRGB8888 identifies native-endian opaque 0x00RRGGBB words.
+	FormatXRGB8888
 )
 
 // PixelView exposes storage for optional, format-aware drawing fast paths.
@@ -57,7 +59,7 @@ type PixelView struct {
 	Bounds image.Rectangle
 	// Format identifies the pixel encoding in Pix.
 	Format PixelFormat
-	// Order is the byte order for packed 16-bit pixels; it is nil for other formats.
+	// Order is the byte order for packed 16-bit and XRGB8888 pixels; it is nil for other formats.
 	Order binary.ByteOrder
 }
 
