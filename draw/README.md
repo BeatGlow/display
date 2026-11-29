@@ -53,6 +53,10 @@ monochrome layouts support `DitherNearest`, `DitherBlueNoise`, and
 `DitherFloydSteinberg`. Pass `nil` or a zero-valued `BlitOptions` to use
 standard conversion without an additional clip.
 
+Tent resampling of RGBA sources uses NEON on ARM64 and SSE2 on amd64.
+It retains just the horizontal rows needed by the vertical filter. Full
+renders and clipped redraws use the same filter weights and rounding.
+
 Nearest and blue-noise blits use NEON for packed RGB/BGR and SSE2 or NEON
 for Gray4 and packed mono. The scalar path handles partial packed bytes,
 remaining pixels and other formats. Build with `-tags purego` to disable

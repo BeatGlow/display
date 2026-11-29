@@ -17,19 +17,67 @@ import (
 func resampleBlit(dst *image.RGBA, dr image.Rectangle, src image.Image, sr image.Rectangle) {
 	clip := dst.Bounds().Sub(dr.Min)
 	_, uniform := src.(*image.Uniform)
-	if uniform || (clip.Dx() > dr.Dx()/2 && clip.Dy() > dr.Dy()/2) {
+	rgba, isRGBA := src.(*image.RGBA)
+	expandKernel, horizontalKernel, verticalKernel := tentKernels()
+	native := isRGBA && expandKernel != nil
+	if uniform || (!native && clip.Dx() > dr.Dx()/2 && clip.Dy() > dr.Dy()/2) {
 		draw.BiLinear.Scale(dst, dr, src, sr, draw.Src, nil)
 		return
 	}
 
 	xSpans, xWeights := tentSpans(clip.Min.X, clip.Max.X, dr.Dx(), sr.Dx())
 	ySpans, yWeights := tentSpans(clip.Min.Y, clip.Max.Y, dr.Dy(), sr.Dy())
+	for i := range xSpans {
+		xSpans[i].inverse /= 0xffff
+	}
+	if native {
+		tentRGBA(dst, rgba, sr, xSpans, ySpans, xWeights, yWeights, expandKernel, horizontalKernel, verticalKernel)
+		return
+	}
+
 	firstRow := ySpans[0].first
 	last := ySpans[len(ySpans)-1]
 	rowCount := last.first + last.end - last.start - firstRow
 	width := clip.Dx()
 	horizontal := make([][4]float64, width*rowCount)
 
+	tentHorizontalScalar(horizontal, width, firstRow, rowCount, src, sr, xSpans, xWeights)
+	tentVerticalScalar(dst, horizontal, width, firstRow, ySpans, yWeights)
+}
+
+func tentRGBA(dst, src *image.RGBA, sr image.Rectangle, xSpans, ySpans []tentSpan, xWeights, yWeights []float64, expand tentExpandKernel, horizontal tentHorizontalKernel, vertical tentVerticalKernel) {
+	firstColumn := xSpans[0].first
+	last := xSpans[len(xSpans)-1]
+	columns := last.first + last.end - last.start - firstColumn
+	for i := range xSpans {
+		xSpans[i].first -= firstColumn
+	}
+	expanded := make([][4]float64, columns)
+	width := len(xSpans)
+	maxRows := 0
+	for _, span := range ySpans {
+		maxRows = max(maxRows, span.end-span.start)
+	}
+	// Vertical spans advance monotonically. Keep the overlapping
+	// horizontal rows in a ring and pass them in source order.
+	ring := make([][4]float64, maxRows*width)
+	rows := make([]*[4]float64, maxRows)
+	next := ySpans[0].first
+	for y, span := range ySpans {
+		taps := span.end - span.start
+		for next = max(next, span.first); next < span.first+taps; next++ {
+			row := src.Pix[src.PixOffset(sr.Min.X+firstColumn, sr.Min.Y+next):][:columns*4]
+			expand(&expanded[0], &row[0], columns)
+			horizontal(&ring[next%maxRows*width], &expanded[0], &xSpans[0], &xWeights[0], width)
+		}
+		for i := range taps {
+			rows[i] = &ring[(span.first+i)%maxRows*width]
+		}
+		vertical(&dst.Pix[y*dst.Stride], &rows[0], &yWeights[span.start], taps, width, span.inverse)
+	}
+}
+
+func tentHorizontalScalar(horizontal [][4]float64, width, firstRow, rowCount int, src image.Image, sr image.Rectangle, xSpans []tentSpan, xWeights []float64) {
 	sample := func(x, y int) color.RGBA64 {
 		r, g, b, a := src.At(x, y).RGBA()
 		return color.RGBA64{R: uint16(r), G: uint16(g), B: uint16(b), A: uint16(a)}
@@ -59,13 +107,16 @@ func resampleBlit(dst *image.RGBA, dr image.Rectangle, src image.Image, sr image
 				b += float64(float64(p.B) * weight)
 				a += float64(float64(p.A) * weight)
 			}
-			normalize := span.inverse / 0xffff
+			normalize := span.inverse
 			row[x] = [4]float64{r * normalize, g * normalize, b * normalize, a * normalize}
 			if opaque {
 				row[x][3] = 1
 			}
 		}
 	}
+}
+
+func tentVerticalScalar(dst *image.RGBA, horizontal [][4]float64, width, firstRow int, ySpans []tentSpan, yWeights []float64) {
 	for y, span := range ySpans {
 		row := dst.Pix[y*dst.Stride:][:width*4]
 		start := (span.first - firstRow) * width

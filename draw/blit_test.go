@@ -263,10 +263,15 @@ func TestBlitResamplingMatchesFullRGBA(t *testing.T) {
 	} {
 		t.Run(src.name, func(t *testing.T) {
 			sr := bounds.Inset(2)
-			for _, size := range []image.Point{image.Pt(34, 17), image.Pt(93, 64), image.Pt(52, sr.Dy())} {
+			for _, size := range []image.Point{image.Pt(34, 17), image.Pt(93, 64), image.Pt(52, sr.Dy()), image.Pt(32, 22)} {
 				dr := image.Rectangle{Max: size}.Add(image.Pt(-9, 12))
 				want := image.NewRGBA(dr)
 				xdraw.BiLinear.Scale(want, dr, src.img, sr, xdraw.Src, nil)
+				full := image.NewRGBA(dr)
+				draw.Blit(full, dr, src.img, sr, nil)
+				if !bytes.Equal(full.Pix, want.Pix) {
+					t.Fatalf("resize to %v: full render differs from the reference", size)
+				}
 				clips := []image.Rectangle{
 					image.Rect(dr.Min.X, dr.Min.Y, dr.Min.X+1, dr.Max.Y),
 					image.Rect(dr.Max.X-5, dr.Min.Y, dr.Max.X, dr.Max.Y),

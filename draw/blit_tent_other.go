@@ -1,0 +1,7 @@
+//go:build purego || (!arm64 && !amd64)
+
+package draw
+
+func tentKernels() (tentExpandKernel, tentHorizontalKernel, tentVerticalKernel) {
+	return nil, nil, nil
+}
