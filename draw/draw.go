@@ -93,10 +93,10 @@ func supported16Bit(v pixel.PixelView) bool {
 		return false
 	}
 	w, h := v.Bounds.Dx(), v.Bounds.Dy()
-	if w < 0 || h < 0 || v.Stride < w*2 {
+	if w <= 0 || h <= 0 || v.Stride < 0 || w > v.Stride/2 || len(v.Pix) < w*2 {
 		return false
 	}
-	return h == 0 || len(v.Pix) >= (h-1)*v.Stride+w*2
+	return h-1 <= (len(v.Pix)-w*2)/v.Stride
 }
 
 func clipDraw(dst, r, src image.Rectangle, sp image.Point) (image.Rectangle, image.Point) {

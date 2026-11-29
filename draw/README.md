@@ -37,3 +37,62 @@ go test ./draw -run '^$' -bench 'Benchmark(BlitCRGB16|UniformSpanCRGB16|RGBAtoCR
 `draw.LineAA(dst, a, b, width, ink)` blends a stroke over a drawing surface.
 Supply a premultiplied `color.RGBA` for translucent ink. The RGBA fast path
 blends directly into the pixel slice and respects subimage bounds and stride.
+
+## Image blits
+
+`Blit` copies an image into a destination rectangle, applying a tent filter
+when the rectangles differ in size. Select a conversion mode per blit:
+
+```go
+opts := &draw.BlitOptions{Dither: draw.DitherBlueNoise}
+draw.Blit(screen, imageRect, photo, photo.Bounds(), opts)
+```
+
+RGB555, RGB565, their BGR variants, Gray2, Gray3Level, Gray4, and both packed
+monochrome layouts support `DitherNearest`, `DitherBlueNoise`, and
+`DitherFloydSteinberg`. Pass `nil` or a zero-valued `BlitOptions` to use
+standard conversion without an additional clip.
+
+Tent resampling of RGBA, NRGBA, and YCbCr sources uses NEON on ARM64 and SSE2
+on amd64. NRGBA premultiplication and YCbCr conversion retain 16-bit channels.
+It retains just the horizontal rows needed by the vertical filter. Full
+renders and clipped redraws use the same filter weights and rounding.
+
+Nearest and blue-noise blits use NEON for packed RGB/BGR and SSE2 or NEON
+for Gray4 and packed mono. The scalar path handles partial packed bytes,
+remaining pixels and other formats. Build with `-tags purego` to disable
+these SIMD paths.
+
+For a partial update, set `opts.Clip` and pass the same full image rectangles.
+On integer scrolling, translate `imageRect`, copy the overlapping packed
+pixels, and blit the newly exposed area. Nearest and blue noise quantize each
+pixel independently. Uncached Floyd–Steinberg replays diffusion from the image
+origin through the last affected row.
+
+For repeated Floyd–Steinberg redraws of the same image, keep a cache with the
+blit options:
+
+```go
+var cache draw.FloydSteinbergCache
+opts := &draw.BlitOptions{
+    Dither:         draw.DitherFloydSteinberg,
+    DiffusionCache: &cache,
+}
+draw.Blit(screen, imageRect, photo, photo.Bounds(), opts)
+opts.Clip = &dirtyRect
+draw.Blit(screen, imageRect, photo, photo.Bounds(), opts)
+```
+
+The first call renders and stores one packed frame. Later calls can redraw
+an arbitrary clip or translate the image without resampling or replaying
+diffusion. Call `cache.Reset()` after editing the source pixels in place.
+Leave the cache unset for a one-off redraw or a source that changes every frame.
+
+Draw text, menus, and vector overlays with the ordinary drawing functions.
+Call the display's refresh method after completing the frame.
+
+Benchmark full frames and eight-pixel-wide redraws with and without scaling:
+
+```sh
+go test ./draw -run '^$' -bench '^BenchmarkBlit' -benchmem
+```
