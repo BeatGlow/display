@@ -8,6 +8,11 @@ func tentKernels() (tentExpandKernel, tentHorizontalKernel, tentVerticalKernel) 
 
 func tentNRGBAKernel() tentExpandKernel { return tentExpandNRGBASSE2 }
 
+func tentYCbCrKernel() tentYCbCrExpandKernel { return tentExpandYCbCrSSE2 }
+
+//go:noescape
+func tentExpandYCbCrSSE2(dst *[4]float64, y, cb, cr *byte, pixels, chromaX int)
+
 //go:noescape
 func tentExpandNRGBASSE2(dst *[4]float64, src *byte, size int)
 

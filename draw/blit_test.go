@@ -228,7 +228,7 @@ func BenchmarkBlit(b *testing.B) {
 }
 
 func TestBlitResamplingMatchesFullRGBA(t *testing.T) {
-	bounds := image.Rect(-6, 3, 65, 51)
+	bounds := image.Rect(-7, -5, 65, 43)
 	input := image.NewNRGBA(bounds)
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
@@ -244,14 +244,14 @@ func TestBlitResamplingMatchesFullRGBA(t *testing.T) {
 		draw.Draw(dst, bounds, input, bounds.Min, draw.Src)
 	}
 	yuv := func(ratio image.YCbCrSubsampleRatio) image.Image {
-		img := image.NewYCbCr(bounds, ratio)
+		img := image.NewYCbCr(bounds.Inset(-3), ratio)
 		for i := range img.Y {
 			img.Y[i] = uint8(i*27 + i/7)
 		}
 		for i := range img.Cb {
 			img.Cb[i], img.Cr[i] = uint8(i*57), uint8(i*43)
 		}
-		return img
+		return img.SubImage(bounds)
 	}
 	for _, src := range []struct {
 		name string
@@ -279,6 +279,7 @@ func TestBlitResamplingMatchesFullRGBA(t *testing.T) {
 					image.Rect(dr.Max.X-5, dr.Min.Y, dr.Max.X, dr.Max.Y),
 					image.Rect(dr.Min.X, dr.Max.Y-3, dr.Max.X, dr.Max.Y),
 					image.Rect(dr.Min.X+8, dr.Min.Y+4, dr.Min.X+13, dr.Min.Y+8),
+					image.Rect(dr.Min.X+9, dr.Min.Y+3, dr.Min.X+18, dr.Max.Y-4),
 				}
 				for _, clip := range clips {
 					got := image.NewRGBA(clip)

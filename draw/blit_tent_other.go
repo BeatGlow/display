@@ -7,3 +7,5 @@ func tentKernels() (tentExpandKernel, tentHorizontalKernel, tentVerticalKernel) 
 }
 
 func tentNRGBAKernel() tentExpandKernel { return nil }
+
+func tentYCbCrKernel() tentYCbCrExpandKernel { return nil }

@@ -63,12 +63,13 @@ func tentSIMDSource(dst *image.RGBA, src tentSource, sr image.Rectangle, xSpans,
 	ring := make([][4]float64, maxRows*width)
 	rows := make([]*[4]float64, maxRows)
 	nrgba := tentNRGBAKernel()
+	ycbcr := tentYCbCrKernel()
 	next := ySpans[0].first
 	for y, span := range ySpans {
 		taps := span.end - span.start
 		for next = max(next, span.first); next < span.first+taps; next++ {
 			point := image.Pt(sr.Min.X+firstColumn, sr.Min.Y+next)
-			src.expand(expanded, point, expand, nrgba)
+			src.expand(expanded, point, expand, nrgba, ycbcr)
 			row := ring[next%maxRows*width:][:width]
 			horizontal(&row[0], &expanded[0], &xSpans[0], &xWeights[0], width)
 			if src.opaque {

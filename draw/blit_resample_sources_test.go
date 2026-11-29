@@ -39,6 +39,9 @@ func BenchmarkBlitDownscaleSources(b *testing.B) {
 		{"NRGBA", nrgba},
 		{"YCbCr420", ycbcr(image.YCbCrSubsampleRatio420)},
 		{"YCbCr444", ycbcr(image.YCbCrSubsampleRatio444)},
+		{"YCbCr422", ycbcr(image.YCbCrSubsampleRatio422)},
+		{"YCbCr440", ycbcr(image.YCbCrSubsampleRatio440)},
+		{"YCbCr411", ycbcr(image.YCbCrSubsampleRatio411)},
 		{"YCbCr410", ycbcr(image.YCbCrSubsampleRatio410)},
 	} {
 		for _, region := range []struct {
