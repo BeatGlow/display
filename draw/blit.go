@@ -99,13 +99,24 @@ func Blit(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, op
 
 	target := blitTarget{image: dst, gray: ramps[1] == nil}
 	if packed, ok := dst.(pixel.FastImage); ok {
-		if !target.gray && opts.Dither != DitherFloydSteinberg {
+		if opts.Dither != DitherFloydSteinberg {
 			view := packed.PixelView()
-			if view.Bounds == dst.Bounds() && supported16Bit(view) {
-				table := &rgbBlitLookups[view.Format]
-				if table.green == ramps[1] {
-					blitPackedRGB(view, rgba, origin, read, read.Min.Sub(dr.Min), opts.Dither, table)
-					return
+			if view.Bounds == dst.Bounds() {
+				phase := read.Min.Sub(dr.Min)
+				if !target.gray && supported16Bit(view) {
+					table := &rgbBlitLookups[view.Format]
+					if table.green == ramps[1] {
+						blitPackedRGB(view, rgba, origin, read, phase, opts.Dither, table)
+						return
+					}
+				}
+				if target.gray {
+					if kernel := orderedGrayKernel(view.Format); kernel != nil {
+						writer, valid := pixel.NewPackedWriter(packed)
+						if valid && blitPackedGray(kernel, view, writer, rgba, origin, read, phase, opts.Dither, ramps[0]) {
+							return
+						}
+					}
 				}
 			}
 		}

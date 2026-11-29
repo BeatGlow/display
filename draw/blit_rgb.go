@@ -46,6 +46,29 @@ var rgbBlitLookups = [...]rgbBlitLookup{
 }
 
 func blitPackedRGB(dst pixel.PixelView, src *image.RGBA, origin image.Point, r image.Rectangle, phase image.Point, mode DitherMode, table *rgbBlitLookup) {
+	if kernel := orderedRGBKernel(); kernel != nil && r.Dx() >= 8 {
+		if flags, ok := rgbKernelFlags(dst); ok {
+			prefix := r.Dx() &^ 7
+			xOffset := 2 * (r.Min.X - dst.Bounds.Min.X)
+			yOffset := r.Min.Y - dst.Bounds.Min.Y
+			for y := range r.Dy() {
+				s := src.Pix[src.PixOffset(origin.X, origin.Y+y):][:prefix*4]
+				d := dst.Pix[(yOffset+y)*dst.Stride+xOffset:][:prefix*2]
+				ranks := blitRankRow(mode, phase.Y+y)
+				kernel(&d[0], &s[0], &ranks[0], prefix, phase.X, flags)
+			}
+			if prefix == r.Dx() {
+				return
+			}
+			r.Min.X += prefix
+			origin.X += prefix
+			phase.X += prefix
+		}
+	}
+	blitPackedRGBScalar(dst, src, origin, r, phase, mode, table)
+}
+
+func blitPackedRGBScalar(dst pixel.PixelView, src *image.RGBA, origin image.Point, r image.Rectangle, phase image.Point, mode DitherMode, table *rgbBlitLookup) {
 	width := r.Dx()
 	xOffset := 2 * (r.Min.X - dst.Bounds.Min.X)
 	yOffset := r.Min.Y - dst.Bounds.Min.Y

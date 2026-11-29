@@ -53,6 +53,11 @@ monochrome layouts support `DitherNearest`, `DitherBlueNoise`, and
 `DitherFloydSteinberg`. Pass `nil` or a zero-valued `BlitOptions` to use
 standard conversion without an additional clip.
 
+Nearest and blue-noise blits use NEON for packed RGB/BGR and SSE2 or NEON
+for Gray4 and packed mono. The scalar path handles partial packed bytes,
+remaining pixels and other formats. Build with `-tags purego` to disable
+these SIMD paths.
+
 For a partial update, set `opts.Clip` and pass the same full image rectangles.
 On integer scrolling, translate `imageRect`, copy the overlapping packed
 pixels, and blit the newly exposed area. Nearest and blue noise quantize each

@@ -289,6 +289,36 @@ func TestBlitResamplingMatchesFullRGBA(t *testing.T) {
 	}
 }
 
+func TestBlitPackedOrderedRedrawMatchesScalarAcrossRankBoundary(t *testing.T) {
+	source := image.NewRGBA(image.Rect(-3, -2, 310, 28))
+	sr := image.Rect(5, 0, 287, 23)
+	for y := sr.Min.Y; y < sr.Max.Y; y++ {
+		for x := sr.Min.X; x < sr.Max.X; x++ {
+			source.SetRGBA(x, y, color.RGBA{R: uint8(x + 17*y), G: uint8(53*x + y), B: uint8(11*x + 31*y), A: 255})
+		}
+	}
+	dr := image.Rectangle{Max: sr.Size()}.Add(image.Pt(-2, 1))
+	clip := image.Rect(61, 3, 271, 20)
+	for _, format := range blitFormats {
+		t.Run(format.name, func(t *testing.T) {
+			for _, variant := range blitModes[1:3] {
+				t.Run(variant.name, func(t *testing.T) {
+					packed, scalar := format.new(279, 25), format.new(279, 25)
+					packedBytes, scalarBytes := packed.PixelView().Pix, scalar.PixelView().Pix
+					for i := range packedBytes {
+						before := uint8(37*i + 91)
+						packedBytes[i], scalarBytes[i] = before, before
+					}
+					opts := &draw.BlitOptions{Dither: variant.mode, Clip: &clip}
+					draw.Blit(packed, dr, source, sr, opts)
+					draw.Blit(imageOnly{scalar}, dr, source, sr, opts)
+					assertSameFrame(t, "clipped pixels and untouched packed neighbors", packed, scalar)
+				})
+			}
+		})
+	}
+}
+
 func BenchmarkBlitDownscaleRGB565(b *testing.B) {
 	benchmarkBlit(b, pixel.NewCRGB16Image(256, 64), image.Rect(0, 0, 512, 128))
 }
