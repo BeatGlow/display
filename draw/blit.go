@@ -33,6 +33,8 @@ type BlitOptions struct {
 
 // Blit replaces pixels in dr with the source region sr, which must be within
 // src.Bounds(). When their sizes differ, Blit resamples with a tent filter.
+// A nil opts uses standard conversion and the entire destination rectangle,
+// clipped to dst.Bounds().
 // Alpha is handled as in [Src]: packed opaque destinations receive the
 // premultiplied color, equivalent to compositing over black.
 //
@@ -44,7 +46,10 @@ type BlitOptions struct {
 // using Clip to select that region. For scrolling, translate dr and keep sr
 // fixed. Floyd–Steinberg replays all preceding diffusion through the last row
 // written, so even a small clip near the bottom can cost nearly a full blit.
-func Blit(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, opts BlitOptions) {
+func Blit(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, opts *BlitOptions) {
+	if opts == nil {
+		opts = &BlitOptions{}
+	}
 	write := dr.Intersect(dst.Bounds())
 	if opts.Clip != nil {
 		write = write.Intersect(*opts.Clip)

@@ -24,7 +24,7 @@ func TestDisplayBlitPreservesLogicalOrientation(t *testing.T) {
 				}
 			}
 			want := pixel.NewCRGB16Image(bounds.Dx(), bounds.Dy())
-			opts := draw.BlitOptions{Dither: draw.DitherBlueNoise}
+			opts := &draw.BlitOptions{Dither: draw.DitherBlueNoise}
 			draw.Blit(want, bounds, src, bounds, opts)
 			draw.Blit(dst, bounds, src, bounds, opts)
 			for y := range bounds.Dy() {

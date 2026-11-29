@@ -65,9 +65,13 @@ func TestBlitTilesAndScrollingMatchFullRender(t *testing.T) {
 					for _, size := range []image.Point{sr.Size(), image.Pt(37, 30)} {
 						// Odd offsets and tile edges exercise shared packed bytes and row parity.
 						dr := image.Rectangle{Max: size}.Add(image.Pt(-5, -3))
-						opts := draw.BlitOptions{Dither: variant.mode}
+						opts := &draw.BlitOptions{Dither: variant.mode}
 						full, tiled := format.new(29, 23), format.new(29, 23)
-						draw.Blit(full, dr, src, sr, opts)
+						fullOptions := opts
+						if variant.mode == draw.DitherNone {
+							fullOptions = nil
+						}
+						draw.Blit(full, dr, src, sr, fullOptions)
 						for _, clip := range []image.Rectangle{
 							image.Rect(13, 9, 29, 23), image.Rect(0, 0, 13, 9),
 							image.Rect(0, 9, 13, 23), image.Rect(13, 0, 29, 9),
@@ -124,7 +128,7 @@ func TestBlitPreservesExactPixelsAndUIDrawing(t *testing.T) {
 			drawMenu(want)
 			for _, variant := range blitModes {
 				t.Run(variant.name, func(t *testing.T) {
-					opts := draw.BlitOptions{Dither: variant.mode}
+					opts := &draw.BlitOptions{Dither: variant.mode}
 					packed, wrapped := format.new(width, height), format.new(width, height)
 					for _, dst := range []draw.Image{packed, imageOnly{wrapped}} {
 						draw.Blit(dst, dst.Bounds(), src, src.Bounds(), opts)
@@ -153,7 +157,7 @@ func TestBlitDitherDistributesAnInBetweenTone(t *testing.T) {
 			for _, variant := range blitModes[1:] {
 				t.Run(variant.name, func(t *testing.T) {
 					dst := format.new(64, 64)
-					draw.Blit(dst, dst.Bounds(), src, src.Bounds(), draw.BlitOptions{Dither: variant.mode})
+					draw.Blit(dst, dst.Bounds(), src, src.Bounds(), &draw.BlitOptions{Dither: variant.mode})
 					seen := map[color.Color]bool{}
 					var total int
 					for y := range 64 {
@@ -232,7 +236,7 @@ func benchmarkBlit(b *testing.B, dst blitFrame, sourceBounds image.Rectangle) {
 			{"Strip8x64", new(image.Rect(248, 0, 256, 64))},
 		} {
 			b.Run(variant.name+"/"+region.name, func(b *testing.B) {
-				opts := draw.BlitOptions{Dither: variant.mode, Clip: region.clip}
+				opts := &draw.BlitOptions{Dither: variant.mode, Clip: region.clip}
 				b.ReportAllocs()
 				for b.Loop() {
 					draw.Blit(dst, dst.Bounds(), src, src.Bounds(), opts)

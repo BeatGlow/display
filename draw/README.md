@@ -44,13 +44,14 @@ blends directly into the pixel slice and respects subimage bounds and stride.
 when the rectangles differ in size. Select a conversion mode per blit:
 
 ```go
-opts := draw.BlitOptions{Dither: draw.DitherBlueNoise}
+opts := &draw.BlitOptions{Dither: draw.DitherBlueNoise}
 draw.Blit(screen, imageRect, photo, photo.Bounds(), opts)
 ```
 
 RGB555, RGB565, their BGR variants, Gray2, Gray3Level, Gray4, and both packed
 monochrome layouts support `DitherNearest`, `DitherBlueNoise`, and
-`DitherFloydSteinberg`. The zero value uses standard conversion.
+`DitherFloydSteinberg`. Pass `nil` or a zero-valued `BlitOptions` to use
+standard conversion without an additional clip.
 
 For a partial update, set `opts.Clip` and pass the same full image rectangles.
 On integer scrolling, translate `imageRect`, copy the overlapping packed
