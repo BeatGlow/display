@@ -72,6 +72,11 @@ func TestBlitTilesAndScrollingMatchFullRender(t *testing.T) {
 							fullOptions = nil
 						}
 						draw.Blit(full, dr, src, sr, fullOptions)
+						if variant.mode == draw.DitherNearest || variant.mode == draw.DitherBlueNoise {
+							scalar := format.new(29, 23)
+							draw.Blit(imageOnly{scalar}, dr, src, sr, opts)
+							assertSameFrame(t, "packed conversion versus scalar display", full, scalar)
+						}
 						for _, clip := range []image.Rectangle{
 							image.Rect(13, 9, 29, 23), image.Rect(0, 0, 13, 9),
 							image.Rect(0, 9, 13, 23), image.Rect(13, 0, 29, 9),

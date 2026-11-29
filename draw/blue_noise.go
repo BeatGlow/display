@@ -13,3 +13,8 @@ var blueNoiseTile string
 func blueNoiseRank(x, y int) int {
 	return int(blueNoiseTile[(y&63)*64+(x&63)])
 }
+
+func blueNoiseRow(y int) string {
+	start := (y & 63) * 64
+	return blueNoiseTile[start : start+64]
+}

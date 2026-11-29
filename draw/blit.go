@@ -91,6 +91,16 @@ func Blit(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, op
 
 	target := blitTarget{image: dst, gray: ramps[1] == nil}
 	if packed, ok := dst.(pixel.FastImage); ok {
+		if !target.gray && opts.Dither != DitherFloydSteinberg {
+			view := packed.PixelView()
+			if view.Bounds == dst.Bounds() && supported16Bit(view) {
+				table := &rgbBlitLookups[view.Format]
+				if table.green == ramps[1] {
+					blitPackedRGB(view, rgba, origin, read, read.Min.Sub(dr.Min), opts.Dither, table)
+					return
+				}
+			}
+		}
 		target.packed, target.fast = pixel.NewPackedWriter(packed)
 		target.fast = target.fast && target.packed.Bounds() == dst.Bounds()
 	}
@@ -103,8 +113,7 @@ func Blit(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, op
 		destY := read.Min.Y + y
 		for x := range read.Dx() {
 			destX := read.Min.X + x
-			// Rank 127 rounds fractions of one half or more up.
-			rank := 127
+			rank := nearestBlitRank
 			if opts.Dither == DitherBlueNoise {
 				rank = blueNoiseRank(destX-dr.Min.X, destY-dr.Min.Y)
 			}
@@ -122,6 +131,9 @@ func Blit(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, op
 		}
 	}
 }
+
+// Rank 127 rounds fractions of one half or more up.
+const nearestBlitRank = 127
 
 type blitTarget struct {
 	image      Image
