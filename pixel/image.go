@@ -443,10 +443,7 @@ func (p *CBGR15Image) Set(x, y int, c color.Color) {
 }
 
 func (p *CBGR15Image) Fill(c color.Color) {
-	value := cbgr15Value(c).V
-	var bytes [2]byte
-	p.Order.PutUint16(bytes[:], value)
-	fillRepeatedWord(p.Pix, bytes[0], bytes[1])
+	fillPackedWord(p.Pix, p.Order, cbgr15Value(c).V)
 }
 
 // CBGR16Image is a 16-bits per pixel 5-6-5-bit BGR image.
@@ -487,10 +484,7 @@ func (p *CBGR16Image) Set(x, y int, c color.Color) {
 }
 
 func (p *CBGR16Image) Fill(c color.Color) {
-	value := cbgr16Value(c).V
-	var bytes [2]byte
-	p.Order.PutUint16(bytes[:], value)
-	fillRepeatedWord(p.Pix, bytes[0], bytes[1])
+	fillPackedWord(p.Pix, p.Order, cbgr16Value(c).V)
 }
 
 // CRGB15Image is a 15-bits per pixel 5-5-5-bit RGB image.
@@ -531,10 +525,7 @@ func (p *CRGB15Image) Set(x, y int, c color.Color) {
 }
 
 func (p *CRGB15Image) Fill(c color.Color) {
-	value := crgb15Value(c).V
-	var bytes [2]byte
-	p.Order.PutUint16(bytes[:], value)
-	fillRepeatedWord(p.Pix, bytes[0], bytes[1])
+	fillPackedWord(p.Pix, p.Order, crgb15Value(c).V)
 }
 
 // CRGB16Image is a 16-bits per pixel 5-6-5-bit RGB image.
@@ -575,10 +566,7 @@ func (p *CRGB16Image) Set(x, y int, c color.Color) {
 }
 
 func (p *CRGB16Image) Fill(c color.Color) {
-	value := crgb16Value(c).V
-	var bytes [2]byte
-	p.Order.PutUint16(bytes[:], value)
-	fillRepeatedWord(p.Pix, bytes[0], bytes[1])
+	fillPackedWord(p.Pix, p.Order, crgb16Value(c).V)
 }
 
 // Interface checks.
