@@ -258,7 +258,9 @@ func TestBlitResamplingMatchesFullRGBA(t *testing.T) {
 		img  image.Image
 	}{
 		{"RGBA", rgba}, {"NRGBA", input}, {"Gray", gray}, {"RGBA64", rgba64},
-		{"YCbCr420", yuv(image.YCbCrSubsampleRatio420)}, {"YCbCr410", yuv(image.YCbCrSubsampleRatio410)},
+		{"YCbCr444", yuv(image.YCbCrSubsampleRatio444)}, {"YCbCr422", yuv(image.YCbCrSubsampleRatio422)},
+		{"YCbCr420", yuv(image.YCbCrSubsampleRatio420)}, {"YCbCr440", yuv(image.YCbCrSubsampleRatio440)},
+		{"YCbCr411", yuv(image.YCbCrSubsampleRatio411)}, {"YCbCr410", yuv(image.YCbCrSubsampleRatio410)},
 		{"generic", imageOnly{rgba}},
 	} {
 		t.Run(src.name, func(t *testing.T) {
@@ -321,6 +323,29 @@ func TestBlitPackedOrderedRedrawMatchesScalarAcrossRankBoundary(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestBlitResamplingPreservesNRGBAPremultiplication(t *testing.T) {
+	// Sweep all channel/alpha pairs. The odd width exercises the scalar tail.
+	src := image.NewNRGBA(image.Rect(-3, 5, 254, 261))
+	for y := range 256 {
+		for x := range 257 {
+			src.SetNRGBA(x-3, y+5, color.NRGBA{
+				R: uint8(x), G: uint8(255 - x), B: uint8(x + y), A: uint8(y),
+			})
+		}
+	}
+	bounds := image.Rect(0, 0, 257, 257)
+	got, want := image.NewRGBA(bounds), image.NewRGBA(bounds)
+	xdraw.BiLinear.Scale(want, bounds, src, src.Bounds(), xdraw.Src, nil)
+	draw.Blit(got, bounds, src, src.Bounds(), nil)
+	if !bytes.Equal(got.Pix, want.Pix) {
+		for i := range got.Pix {
+			if got.Pix[i] != want.Pix[i] {
+				t.Fatalf("premultiplied byte %d = %d, want %d", i, got.Pix[i], want.Pix[i])
+			}
+		}
 	}
 }
 

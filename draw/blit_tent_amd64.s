@@ -3,6 +3,64 @@
 #include "textflag.h"
 #include "go_asm.h"
 
+DATA nrgbaAlphaSSE2<>+0(SB)/8, $0x00ff000000000000 // alpha word only
+DATA nrgbaAlphaSSE2<>+8(SB)/8, $0x00ff000000000000
+GLOBL nrgbaAlphaSSE2<>(SB), RODATA|NOPTR, $16
+
+// For p=channel*alpha, the reference result is p + floor(2*p/255).
+// q=floor(p/255)=(p+1+(p>>8))>>8 for 0 <= p <= 65025.
+// The low bit of floor(2*p/255) is set exactly when p-255*q >= 128.
+TEXT ·tentExpandNRGBASSE2(SB), NOSPLIT, $0-24
+	MOVQ dst+0(FP), DI
+	MOVQ src+8(FP), SI
+	MOVQ size+16(FP), CX
+	PXOR X15, X15
+	MOVOU nrgbaAlphaSSE2<>(SB), X14
+	PCMPEQW X13, X13
+	PSRLW $15, X13 // one per lane
+	PCMPEQW X12, X12
+	PSRLW $9, X12 // compare remainders with 127
+nrgba:
+	MOVQ (SI), X0
+	PUNPCKLBW X15, X0
+	MOVOA X0, X1
+	PSHUFLW $255, X1, X1 // pixel 0 alpha
+	PSHUFHW $255, X1, X1 // pixel 1 alpha
+	POR X14, X0
+	PMULLW X1, X0 // p
+	MOVOA X0, X2
+	PSRLW $8, X2
+	PADDW X0, X2
+	PADDW X13, X2
+	PSRLW $8, X2 // q
+	MOVOA X2, X3
+	PSLLW $8, X3
+	PSUBW X2, X3 // 255*q
+	MOVOA X0, X4
+	PSUBW X3, X4
+	PCMPGTW X12, X4
+	PADDW X2, X0
+	PADDW X2, X0
+	PSUBW X4, X0
+	MOVOA X0, X1
+	PUNPCKLWL X15, X0
+	PUNPCKHWL X15, X1
+	CVTPL2PD X0, X2
+	CVTPL2PD X1, X3
+	PSRLDQ $8, X0
+	PSRLDQ $8, X1
+	CVTPL2PD X0, X4
+	CVTPL2PD X1, X5
+	MOVOU X2, (DI)
+	MOVOU X4, 16(DI)
+	MOVOU X3, 32(DI)
+	MOVOU X5, 48(DI)
+	ADDQ $8, SI
+	ADDQ $64, DI
+	SUBQ $2, CX
+	JNZ nrgba
+	RET
+
 TEXT ·tentExpandSSE2(SB), NOSPLIT, $0-24
 	MOVQ dst+0(FP), DI
 	MOVQ src+8(FP), SI

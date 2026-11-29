@@ -53,7 +53,8 @@ monochrome layouts support `DitherNearest`, `DitherBlueNoise`, and
 `DitherFloydSteinberg`. Pass `nil` or a zero-valued `BlitOptions` to use
 standard conversion without an additional clip.
 
-Tent resampling of RGBA sources uses NEON on ARM64 and SSE2 on amd64.
+Tent resampling of RGBA, NRGBA, and YCbCr sources uses NEON on ARM64 and SSE2
+on amd64. NRGBA premultiplication and YCbCr conversion retain 16-bit channels.
 It retains just the horizontal rows needed by the vertical filter. Full
 renders and clipped redraws use the same filter weights and rounding.
 

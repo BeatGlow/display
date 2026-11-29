@@ -17,9 +17,9 @@ import (
 func resampleBlit(dst *image.RGBA, dr image.Rectangle, src image.Image, sr image.Rectangle) {
 	clip := dst.Bounds().Sub(dr.Min)
 	_, uniform := src.(*image.Uniform)
-	rgba, isRGBA := src.(*image.RGBA)
+	source, supported := tentSourceFor(src)
 	expandKernel, horizontalKernel, verticalKernel := tentKernels()
-	native := isRGBA && expandKernel != nil
+	native := supported && expandKernel != nil
 	if uniform || (!native && clip.Dx() > dr.Dx()/2 && clip.Dy() > dr.Dy()/2) {
 		draw.BiLinear.Scale(dst, dr, src, sr, draw.Src, nil)
 		return
@@ -31,7 +31,7 @@ func resampleBlit(dst *image.RGBA, dr image.Rectangle, src image.Image, sr image
 		xSpans[i].inverse /= 0xffff
 	}
 	if native {
-		tentRGBA(dst, rgba, sr, xSpans, ySpans, xWeights, yWeights, expandKernel, horizontalKernel, verticalKernel)
+		tentSIMDSource(dst, source, sr, xSpans, ySpans, xWeights, yWeights, expandKernel, horizontalKernel, verticalKernel)
 		return
 	}
 
@@ -45,7 +45,7 @@ func resampleBlit(dst *image.RGBA, dr image.Rectangle, src image.Image, sr image
 	tentVerticalScalar(dst, horizontal, width, firstRow, ySpans, yWeights)
 }
 
-func tentRGBA(dst, src *image.RGBA, sr image.Rectangle, xSpans, ySpans []tentSpan, xWeights, yWeights []float64, expand tentExpandKernel, horizontal tentHorizontalKernel, vertical tentVerticalKernel) {
+func tentSIMDSource(dst *image.RGBA, src tentSource, sr image.Rectangle, xSpans, ySpans []tentSpan, xWeights, yWeights []float64, expand tentExpandKernel, horizontal tentHorizontalKernel, vertical tentVerticalKernel) {
 	firstColumn := xSpans[0].first
 	last := xSpans[len(xSpans)-1]
 	columns := last.first + last.end - last.start - firstColumn
@@ -62,13 +62,20 @@ func tentRGBA(dst, src *image.RGBA, sr image.Rectangle, xSpans, ySpans []tentSpa
 	// horizontal rows in a ring and pass them in source order.
 	ring := make([][4]float64, maxRows*width)
 	rows := make([]*[4]float64, maxRows)
+	nrgba := tentNRGBAKernel()
 	next := ySpans[0].first
 	for y, span := range ySpans {
 		taps := span.end - span.start
 		for next = max(next, span.first); next < span.first+taps; next++ {
-			row := src.Pix[src.PixOffset(sr.Min.X+firstColumn, sr.Min.Y+next):][:columns*4]
-			expand(&expanded[0], &row[0], columns)
-			horizontal(&ring[next%maxRows*width], &expanded[0], &xSpans[0], &xWeights[0], width)
+			point := image.Pt(sr.Min.X+firstColumn, sr.Min.Y+next)
+			src.expand(expanded, point, expand, nrgba)
+			row := ring[next%maxRows*width:][:width]
+			horizontal(&row[0], &expanded[0], &xSpans[0], &xWeights[0], width)
+			if src.opaque {
+				for i := range row {
+					row[i][3] = 1 // Match x/image/draw's opaque YCbCr horizontal paths.
+				}
+			}
 		}
 		for i := range taps {
 			rows[i] = &ring[(span.first+i)%maxRows*width]
@@ -90,10 +97,7 @@ func tentHorizontalScalar(horizontal [][4]float64, width, firstRow, rowCount int
 	case *image.Gray:
 		opaque = true
 	case *image.YCbCr:
-		switch im.SubsampleRatio {
-		case image.YCbCrSubsampleRatio444, image.YCbCrSubsampleRatio422, image.YCbCrSubsampleRatio420, image.YCbCrSubsampleRatio440:
-			opaque = true
-		}
+		_, opaque = tentYCbCrLayout(im.SubsampleRatio)
 	}
 	for y := range rowCount {
 		row := horizontal[y*width:][:width]

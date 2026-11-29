@@ -5,3 +5,5 @@ package draw
 func tentKernels() (tentExpandKernel, tentHorizontalKernel, tentVerticalKernel) {
 	return nil, nil, nil
 }
+
+func tentNRGBAKernel() tentExpandKernel { return nil }

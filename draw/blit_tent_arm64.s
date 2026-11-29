@@ -3,6 +3,54 @@
 #include "textflag.h"
 #include "go_asm.h"
 
+// For p=channel*alpha, the reference result is p + floor(2*p/255).
+// q=floor(p/255)=(p+1+(p>>8))>>8 for 0 <= p <= 65025.
+// The low bit of floor(2*p/255) is set exactly when p-255*q >= 128.
+TEXT ·tentExpandNRGBANEON(SB), NOSPLIT, $0-24
+	MOVD dst+0(FP), R0
+	MOVD src+8(FP), R1
+	MOVD size+16(FP), R2
+	MOVD $0x0707070703030303, R3 // broadcast each pixel's alpha
+	VMOV R3, V16.D[0]
+	MOVD $0xff000000ff000000, R3 // alpha bytes only
+	VMOV R3, V17.D[0]
+	MOVD $1, R3
+	VDUP R3, V18.H8
+	MOVD $128, R3
+	VDUP R3, V19.H8
+nrgba:
+	VLD1.P 8(R1), [V0.B8]
+	VTBL V16.B8, [V0.B16], V1.B8
+	VORR V17.B8, V0.B8, V0.B8
+	VUXTL V0.B8, V0.H8
+	VUXTL V1.B8, V1.H8
+	VMUL V1.H8, V0.H8, V0.H8 // p
+	VUSHR $8, V0.H8, V2.H8
+	VADD V0.H8, V2.H8, V2.H8
+	VADD V18.H8, V2.H8, V2.H8
+	VUSHR $8, V2.H8, V2.H8 // q
+	VSHL $8, V2.H8, V3.H8
+	VSUB V2.H8, V3.H8, V3.H8 // 255*q
+	VSUB V3.H8, V0.H8, V4.H8
+	VCMHS V19.H8, V4.H8, V4.H8
+	VADD V2.H8, V0.H8, V0.H8
+	VADD V2.H8, V0.H8, V0.H8
+	VSUB V4.H8, V0.H8, V0.H8
+	VUXTL V0.H4, V1.S4
+	VUXTL2 V0.H8, V2.S4
+	VUXTL V1.S2, V4.D2
+	VUXTL2 V1.S4, V5.D2
+	VUXTL V2.S2, V6.D2
+	VUXTL2 V2.S4, V7.D2
+	VUCVTF V4.D2, V4.D2
+	VUCVTF V5.D2, V5.D2
+	VUCVTF V6.D2, V6.D2
+	VUCVTF V7.D2, V7.D2
+	VST1.P [V4.D2, V5.D2, V6.D2, V7.D2], 64(R0)
+	SUBS $2, R2
+	BNE nrgba
+	RET
+
 TEXT ·tentExpandNEON(SB), NOSPLIT, $0-24
 	MOVD dst+0(FP), R0
 	MOVD src+8(FP), R1
