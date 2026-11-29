@@ -28,15 +28,15 @@ TEXT ·blitRGBNEON(SB), NOSPLIT, $0-48
 	MOVD pixels+24(FP), R3
 	MOVD phase+32(FP), R4
 	MOVD flags+40(FP), R5
-	MOVD $1, R7
+	MOVD $1, R7 // rank comparison bias
 	VDUP R7, V26.H8
-	MOVD $8, R7
+	MOVD $8, R7 // base 5-bit step
 	VDUP R7, V27.H8
-	MOVD $4, R7
+	MOVD $4, R7 // base 6-bit step
 	VDUP R7, V28.H8
-	MOVD $3, R7
+	MOVD $3, R7 // 5-bit replication mask
 	VDUP R7, V29.H8
-	MOVD $15, R7
+	MOVD $15, R7 // 6-bit replication mask
 	VDUP R7, V30.H8
 
 rgbloop:
@@ -83,20 +83,20 @@ TEXT ·blitGrayNEON(SB), NOSPLIT, $0-48
 	AND $255, R5, R7
 	LSR $8, R5, R8
 	VDUP R8, V25.B8
-	MOVD $19595, R8
+	MOVD $19595, R8 // red luma weight
 	VDUP R8, V11.H8
-	MOVD $38470, R8
+	MOVD $38470, R8 // green luma weight
 	VDUP R8, V12.H8
-	MOVD $7471, R8
+	MOVD $7471, R8 // blue luma weight
 	VDUP R8, V13.H8
-	MOVD $32768, R8
+	MOVD $32768, R8 // luma rounding bias
 	VDUP R8, V14.S4
-	MOVD $0x8040201008040201, R8
+	MOVD $0x8040201008040201, R8 // horizontal mono bits
 	VMOV R8, V15.D[0]
-	VMOVI $254, V16.B8
-	MOVD $1, R8
+	VMOVI $254, V16.B8 // largest mono threshold
+	MOVD $1, R8 // rank comparison bias
 	VDUP R8, V17.H8
-	MOVD $17, R8
+	MOVD $17, R8 // Gray4 step
 	VDUP R8, V18.H8
 
 grayloop:

@@ -13,14 +13,10 @@ import (
 type DitherMode uint8
 
 const (
-	// DitherNone uses the destination's standard color conversion.
-	DitherNone DitherMode = iota
-	// DitherNearest rounds to the nearest representable channel or gray level.
-	DitherNearest
-	// DitherBlueNoise uses a fixed threshold tile anchored at the image origin.
-	DitherBlueNoise
-	// DitherFloydSteinberg diffuses error across the image in alternating directions.
-	DitherFloydSteinberg
+	DitherNone           DitherMode = iota // Standard destination conversion.
+	DitherNearest                          // Round to the nearest representable level.
+	DitherBlueNoise                        // Use an image-anchored threshold tile.
+	DitherFloydSteinberg                   // Diffuse error in alternating directions.
 )
 
 // BlitOptions controls an individual [Blit].
@@ -151,8 +147,7 @@ func Blit(dst Image, dr image.Rectangle, src image.Image, sr image.Rectangle, op
 	}
 }
 
-// Rank 127 rounds fractions of one half or more up.
-const nearestBlitRank = 127
+const nearestBlitRank = 127 // Round fractions of one half or more up.
 
 type blitTarget struct {
 	image      Image

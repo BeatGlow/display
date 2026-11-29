@@ -4,13 +4,13 @@
 
 // Four pairs of signed PMADDWD coefficients. The green weights total
 // 5702 + 32767 + 1, so neither coefficient overflows a signed word.
-DATA lumaRG<>+0(SB)/8, $0x16464c8b16464c8b
+DATA lumaRG<>+0(SB)/8, $0x16464c8b16464c8b // R=19595, G=5702
 DATA lumaRG<>+8(SB)/8, $0x16464c8b16464c8b
 GLOBL lumaRG<>(SB), RODATA|NOPTR, $16
-DATA lumaBG<>+0(SB)/8, $0x7fff1d2f7fff1d2f
+DATA lumaBG<>+0(SB)/8, $0x7fff1d2f7fff1d2f // B=7471, G=32767
 DATA lumaBG<>+8(SB)/8, $0x7fff1d2f7fff1d2f
 GLOBL lumaBG<>(SB), RODATA|NOPTR, $16
-DATA nibbleWeights<>+0(SB)/8, $0x0001001000010010
+DATA nibbleWeights<>+0(SB)/8, $0x0001001000010010 // high/low nibble factors
 DATA nibbleWeights<>+8(SB)/8, $0x0001001000010010
 GLOBL nibbleWeights<>(SB), RODATA|NOPTR, $16
 
@@ -26,7 +26,7 @@ TEXT ·blitGraySSE2(SB), NOSPLIT, $0-48
 	PSRLL $24, X8
 	MOVOU lumaRG<>(SB), X9
 	MOVOU lumaBG<>(SB), X10
-	MOVL $32768, AX
+	MOVL $32768, AX // luma rounding bias
 	MOVD AX, X11
 	PSHUFL $0, X11, X11
 	MOVOU nibbleWeights<>(SB), X12
