@@ -51,6 +51,7 @@ type transport interface {
 	readReport(context.Context, []byte) (int, error)
 	writeReport([]byte) error
 	getFeatureReport([]byte) (int, error)
+	sendFeatureReport([]byte) error
 	Close() error
 }
 
@@ -70,11 +71,12 @@ type Device struct {
 	hid          transport
 	protocol     protocol
 	serialReport serialReport
+	brightness   brightnessReport
 
 	readGate  chan struct{} // Serializes reads and guards protocol input state and pending events.
 	pending   []Event
 	writeMu   sync.Mutex // Keeps the reports of each image together.
-	serialMu  sync.Mutex // Keeps the HID handle open during a serial query.
+	featureMu sync.Mutex // Keeps the HID handle open during a feature report transfer.
 	closeOnce sync.Once
 	closeErr  error
 	done      chan struct{}
@@ -147,6 +149,7 @@ func newDevice(path string, hid transport, spec modelSpec) *Device {
 		hid:          hid,
 		protocol:     spec.newProtocol(),
 		serialReport: spec.serialReport,
+		brightness:   spec.brightness,
 		readGate:     make(chan struct{}, 1),
 		done:         make(chan struct{}),
 	}
@@ -240,8 +243,8 @@ func (d *Device) ReadEvent(ctx context.Context) (Event, error) {
 func (d *Device) Close() error {
 	d.closeOnce.Do(func() {
 		close(d.done)
-		d.serialMu.Lock()
-		defer d.serialMu.Unlock()
+		d.featureMu.Lock()
+		defer d.featureMu.Unlock()
 		d.closeErr = d.hid.Close()
 	})
 	return d.closeErr

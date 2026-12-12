@@ -169,7 +169,20 @@ func (d *hidrawDevice) writeReport(report []byte) error {
 
 func (d *hidrawDevice) getFeatureReport(report []byte) (int, error) {
 	const hidGetFeature = 'H'<<8 | 0x07 // HIDIOCGFEATURE
-	command := ioctl.Encode(ioctl.Read|ioctl.Write, uint16(len(report)), hidGetFeature)
+	return d.featureIoctl(hidGetFeature, report)
+}
+
+func (d *hidrawDevice) sendFeatureReport(report []byte) error {
+	const hidSetFeature = 'H'<<8 | 0x06 // HIDIOCSFEATURE
+	n, err := d.featureIoctl(hidSetFeature, report)
+	if err == nil && n != len(report) {
+		return io.ErrShortWrite
+	}
+	return err
+}
+
+func (d *hidrawDevice) featureIoctl(request uintptr, report []byte) (int, error) {
+	command := ioctl.Encode(ioctl.Read|ioctl.Write, uint16(len(report)), request)
 	var n uintptr
 	var ioctlErr syscall.Errno
 	err := d.raw.Control(func(fd uintptr) {

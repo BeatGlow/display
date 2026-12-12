@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/telesma-app/hid"
 )
@@ -63,13 +64,25 @@ func (d *darwinHID) getFeatureReport(report []byte) (int, error) {
 	if err == nil {
 		return n, nil
 	}
-	// The HID library exposes these IOKit status codes only in the error text.
-	switch err.Error() {
-	case "IOHIDDeviceGetReport failed: 0xe00002c7": // kIOReturnUnsupported
-		return 0, ErrUnsupported
-	case "IOHIDDeviceGetReport failed: 0xe00002c0", // kIOReturnNoDevice
-		"IOHIDDeviceGetReport failed: 0xe00002cd": // kIOReturnNotOpen
-		return 0, os.ErrClosed
+	return n, featureReportError(err, "IOHIDDeviceGetReport")
+}
+
+func (d *darwinHID) sendFeatureReport(report []byte) error {
+	if err := d.SendFeatureReport(report); err != nil {
+		return featureReportError(err, "IOHIDDeviceSetReport")
 	}
-	return n, err
+	return nil
+}
+
+// featureReportError maps IOKit status codes, which the HID library exposes
+// only in the error text, to the package's sentinel errors.
+func featureReportError(err error, call string) error {
+	switch strings.TrimPrefix(err.Error(), call+" failed: ") {
+	case "0xe00002c7": // kIOReturnUnsupported
+		return ErrUnsupported
+	case "0xe00002c0", // kIOReturnNoDevice
+		"0xe00002cd": // kIOReturnNotOpen
+		return os.ErrClosed
+	}
+	return err
 }

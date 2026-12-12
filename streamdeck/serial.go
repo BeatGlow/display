@@ -38,8 +38,8 @@ func (d *Device) SerialNumber() string {
 }
 
 func (d *Device) readSerialNumber() (string, error) {
-	d.serialMu.Lock()
-	defer d.serialMu.Unlock()
+	d.featureMu.Lock()
+	defer d.featureMu.Unlock()
 	if d.closed() {
 		return "", os.ErrClosed
 	}
