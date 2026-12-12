@@ -204,6 +204,8 @@ type testTransport struct {
 	output       [][]byte
 	writeFailure func([]byte) error
 	feature      func([]byte) (int, error)
+	features     [][]byte
+	sendFeature  func([]byte) error
 }
 
 func testDeck(t *testing.T, reports [][]byte) (*Device, *testTransport) {
@@ -256,6 +258,14 @@ func (w *testTransport) writeReport(report []byte) error {
 
 func (w *testTransport) getFeatureReport(report []byte) (int, error) {
 	return w.feature(report)
+}
+
+func (w *testTransport) sendFeatureReport(report []byte) error {
+	w.features = append(w.features, bytes.Clone(report))
+	if w.sendFeature != nil {
+		return w.sendFeature(report)
+	}
+	return nil
 }
 
 func (w *testTransport) Close() error {

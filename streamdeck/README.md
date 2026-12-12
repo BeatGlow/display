@@ -48,6 +48,21 @@ and touchscreen gestures. Touch coordinates are in strip pixels. `ReadEvent`
 can run while images are being sent and can resume after its context is
 canceled. `Close` interrupts pending reads and releases the HID connection.
 
+## Brightness
+
+Call `deck.SetBrightness(percent)` with a value from 0 to 100 to set the
+backlight of the keys, and of the touch strip on the Stream Deck +. Values
+outside that range return an error and send nothing to the device. Every
+supported model accepts the command. The Original (2017), Mini, and Mini 2022
+use Elgato's legacy feature report `05 55 AA D1 01 <percent>`. The XL, 2019,
+MK.2, and + use the [Set Backlight Brightness](https://docs.elgato.com/streamdeck/hid/general)
+report `03 08 <percent>`.
+
+Elgato does not say whether 0 switches the backlight off or only selects its
+dimmest level. Devices also do not report their brightness, and the setting
+may not survive a reconnect or power cycle, so set it again after each `Open`.
+Transient HID failures get up to two retries after 10 ms and 20 ms.
+
 ## Device identity
 
 Call `deck.SerialNumber()` after `Open` to read the unit's serial number. The
